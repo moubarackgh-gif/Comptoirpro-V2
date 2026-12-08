@@ -179,6 +179,34 @@ Deno.serve(async (req: Request) => {
       .single();
 
     if (insertErr || !createdTx) {
+      // L'index unique reste l'arbitre en cas de deux requêtes simultanées.
+      // On récupère la session déjà créée au lieu de lancer un second checkout.
+      if (insertErr?.code === '23505') {
+        const { data: racedTx } = await adminClient
+          .from('saspay_transactions')
+          .select('*')
+          .eq('organization_id', profile.organization_id)
+          .eq('environment', saspayConfig.environment)
+          .in('status', ['initiated', 'pending'])
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (racedTx?.checkout_url) {
+          return new Response(JSON.stringify({
+            transaction: racedTx,
+            checkout_url: racedTx.checkout_url,
+            duplicate: true,
+            resumed: true,
+            environment: saspayConfig.environment,
+          }), { status: 200, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+        }
+        if (racedTx) {
+          return new Response(JSON.stringify({
+            error: 'Une demande de paiement est déjà en cours de préparation. Ne relancez pas le paiement.',
+            transaction_id: racedTx.id,
+          }), { status: 409, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+        }
+      }
       return new Response(
         JSON.stringify({ error: insertErr?.message ?? 'Erreur enregistrement transaction.' }),
         { status: 400, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } }
@@ -246,11 +274,13 @@ Deno.serve(async (req: Request) => {
     } catch (networkErr) {
       const msg =
         networkErr instanceof Error ? networkErr.message : 'Erreur communication SasPay.';
+      // Un timeout ne prouve pas que SasPay n'a pas créé la session.
+      // Garder la transaction ouverte évite un second paiement potentiellement facturable.
       await adminClient
         .from('saspay_transactions')
         .update({
-          status: 'failed',
-          provider_status: 'network_error',
+          status: 'initiated',
+          provider_status: 'network_error_ambiguous',
           last_error: msg,
         })
         .eq('id', createdTx.id);
@@ -269,10 +299,12 @@ Deno.serve(async (req: Request) => {
     const checkoutSessionId = String(checkoutData?.id ?? '').trim();
     const checkoutUrl = String(checkoutData?.checkout_url ?? '').trim();
     if (!checkoutSessionId || !/^https:\/\//i.test(checkoutUrl)) {
+      // Une réponse 2xx mal formée peut cacher une session créée côté SasPay.
+      // Ne pas libérer le verrou de paiement automatiquement.
       await adminClient.from('saspay_transactions').update({
-        status: 'failed',
-        provider_status: 'invalid_checkout_response',
-        last_error: 'Réponse checkout SasPay incomplète ou URL non sécurisée.',
+        status: 'initiated',
+        provider_status: 'invalid_checkout_response_ambiguous',
+        last_error: 'Réponse checkout SasPay incomplète ou URL non sécurisée ; rapprochement manuel requis.',
         raw_status_payload: saspayJson,
       }).eq('id', createdTx.id);
       return new Response(JSON.stringify({ error: 'SasPay n’a pas retourné un lien de paiement sécurisé valide.' }), { status: 502, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
