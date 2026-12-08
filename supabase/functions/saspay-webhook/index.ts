@@ -97,7 +97,7 @@ Deno.serve(async (req: Request) => {
     if (headerEvent && headerEvent !== eventType) {
       return new Response('Webhook event header mismatch', { status: 400 });
     }
-    if (!['transaction.created', 'transaction.success', 'transaction.failed', 'transaction.cancelled'].includes(eventType)) {
+    if (!['transaction.created', 'transaction.success', 'transaction.failed', 'transaction.cancelled', 'webhook.test'].includes(eventType)) {
       await adminClient.from('saspay_webhook_events').insert({ environment: saspayConfig.environment, event_type: eventType, signature_valid: true, processing_status: 'ignored', payload_summary: { reason: 'unsupported_event' } });
       return new Response(JSON.stringify({ received: true, ignored: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
@@ -165,8 +165,7 @@ Deno.serve(async (req: Request) => {
 
     if (eventType === 'transaction.success') {
       if (saspayConfig.missingForVerify.length > 0) {
-        processingStatus = 'error';
-        errorMessage = `Re-vérification serveur requise mais incomplète : ${saspayConfig.missingForVerify.join(', ')}`;
+        return new Response(JSON.stringify({ error: 'Re-vérification serveur SasPay non configurée.' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
       } else {
         const verifyTemplate = saspayConfig.verifyPath.startsWith('/')
           ? saspayConfig.verifyPath
@@ -179,6 +178,9 @@ Deno.serve(async (req: Request) => {
           headers: { Authorization: `Bearer ${saspayConfig.secretKey}` },
         });
         const verifyJson = (await verifyResp.json().catch(() => ({}))) as Record<string, unknown>;
+        if (!verifyResp.ok) {
+          return new Response(JSON.stringify({ error: 'Vérification SasPay temporairement indisponible.' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+        }
         const verifyData = (verifyJson?.data ?? verifyJson) as Record<string, unknown>;
         const verifiedStatus = String(verifyData?.status ?? verifyJson?.status ?? '').toLowerCase();
 
@@ -187,11 +189,14 @@ Deno.serve(async (req: Request) => {
           verifiedStatus === 'succeeded' ||
           verifiedStatus === 'completed'
         ) {
-          await adminClient.rpc('confirm_saspay_subscription_payment_verified', {
+          const { error: confirmationError } = await adminClient.rpc('confirm_saspay_subscription_payment_verified', {
             p_transaction_id: tx.id,
             p_saspay_payment_id: paymentId,
             p_raw_payload: verifyJson,
           });
+          if (confirmationError) {
+            return new Response(JSON.stringify({ error: 'Paiement reçu mais validation locale refusée.' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+          }
           processingStatus = 'verified';
         } else {
           processingStatus = 'ignored';
