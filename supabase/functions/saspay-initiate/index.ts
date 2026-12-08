@@ -79,8 +79,6 @@ Deno.serve(async (req: Request) => {
 
     const body = await req.json();
     const countryCode = String(body?.country_code ?? 'BJ').toUpperCase();
-    const networkCode = String(body?.network_code ?? '').trim();
-    const customerPhone = String(body?.customer_phone ?? '').trim();
     const idempotencyKey = String(body?.idempotency_key ?? crypto.randomUUID()).trim();
 
     if (!/^[A-Z]{2}$/.test(countryCode)) {
@@ -124,6 +122,7 @@ Deno.serve(async (req: Request) => {
       return new Response(
         JSON.stringify({
           transaction: existingTx,
+          checkout_url: existingTx.checkout_url,
           duplicate: true,
           environment: saspayConfig.environment,
         }),
