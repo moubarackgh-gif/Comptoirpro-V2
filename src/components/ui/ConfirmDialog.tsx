@@ -1,4 +1,5 @@
 import React from 'react';
+import { useAndroidBackClose } from '../../hooks/useAndroidBackClose';
 import { Button } from './Button';
 
 interface ConfirmDialogProps {
@@ -24,6 +25,10 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  useAndroidBackClose(open, () => {
+    if (!loading) onCancel();
+  });
+
   if (!open) return null;
 
   return (
@@ -32,8 +37,11 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !loading) onCancel();
+      }}
     >
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 p-6 shadow-xl">
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 p-6 mobile-sheet-safe shadow-xl">
         <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-4 sm:hidden" aria-hidden="true" />
         <h3 id="confirm-dialog-title" className="font-display text-lg font-bold text-slate-900">
           {title}

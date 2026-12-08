@@ -1,6 +1,7 @@
 import { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import {
+  ModuleRoute,
   PermissionRoute,
   ProtectedRoute,
   RoleRoute,
@@ -11,7 +12,7 @@ import { SplashScreen } from './components/pwa/SplashScreen';
 import { LoadingState } from './components/ui/StateViews';
 import { AuthProvider } from './contexts/AuthContext';
 import { LoginPage } from './pages/auth/LoginPage';
-import { UserRole } from './types/domain';
+import { BusinessModule, UserRole } from './types/domain';
 
 // Découpage en chunks paresseux (React.lazy) pour alléger le téléchargement initial sur Android 3G
 // et préserver la bande passante statique Netlify.
@@ -124,7 +125,9 @@ export default function App() {
               path="/app/bar"
               element={
                 <ProtectedRoute>
-                  <BarModuleShell />
+                  <ModuleRoute module={BusinessModule.BAR}>
+                    <BarModuleShell />
+                  </ModuleRoute>
                 </ProtectedRoute>
               }
             />
@@ -132,7 +135,9 @@ export default function App() {
               path="/app/restaurant"
               element={
                 <ProtectedRoute>
-                  <RestaurantModuleShell />
+                  <ModuleRoute module={BusinessModule.RESTAURANT}>
+                    <RestaurantModuleShell />
+                  </ModuleRoute>
                 </ProtectedRoute>
               }
             />
@@ -140,7 +145,9 @@ export default function App() {
               path="/app/hebergement"
               element={
                 <ProtectedRoute>
-                  <HebergementModuleShell />
+                  <ModuleRoute module={BusinessModule.HEBERGEMENT}>
+                    <HebergementModuleShell />
+                  </ModuleRoute>
                 </ProtectedRoute>
               }
             />

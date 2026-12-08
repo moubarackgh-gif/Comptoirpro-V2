@@ -10,7 +10,7 @@ import { BusinessModule, OrgStatus, UserRole, type CountryCode } from '../../typ
 import { COUNTRY_OPTIONS, MODULE_META, ORG_STATUS_LABELS } from '../../utils/formatters';
 
 export const PendingValidationPage: React.FC = () => {
-  const { loading, user, profile, organization, refreshContext, logout } = useAuth();
+  const { loading, user, profile, organization, aal, refreshContext, logout } = useAuth();
   const navigate = useNavigate();
 
   // Formulaire de finalisation si confirmation e-mail requise lors du signUp
@@ -25,7 +25,7 @@ export const PendingValidationPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+      <div className="min-h-dvh flex items-center justify-center bg-slate-50">
         <LoadingState />
       </div>
     );
@@ -36,7 +36,7 @@ export const PendingValidationPage: React.FC = () => {
   }
 
   if (profile?.role === UserRole.SUPER_ADMIN) {
-    return <Navigate to="/super-admin" replace />;
+    return <Navigate to={aal === 'aal2' ? '/super-admin' : '/super-admin/mfa'} replace />;
   }
 
   if (organization && organization.status === OrgStatus.ACTIVE) {

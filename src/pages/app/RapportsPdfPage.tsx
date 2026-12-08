@@ -186,7 +186,7 @@ export const RapportsPdfPage: React.FC = () => {
                     setPreset('custom');
                     setDateStart(e.target.value);
                   }}
-                  className="bg-transparent font-mono text-sm text-slate-900 focus:outline-none"
+                  className="bg-transparent font-mono text-base text-slate-900 focus:outline-none min-w-0"
                 />
               </label>
               <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 min-h-[44px] text-xs text-slate-600">
@@ -198,7 +198,7 @@ export const RapportsPdfPage: React.FC = () => {
                     setPreset('custom');
                     setDateEnd(e.target.value);
                   }}
-                  className="bg-transparent font-mono text-sm text-slate-900 focus:outline-none"
+                  className="bg-transparent font-mono text-base text-slate-900 focus:outline-none min-w-0"
                 />
               </label>
             </div>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   BedDouble,
@@ -18,20 +18,39 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useAndroidBackClose } from '../hooks/useAndroidBackClose';
 import { useOfflineSync } from '../hooks/useOfflineSync';
-import { hasPermission, isModuleEnabled } from '../security/permissions';
-import { BusinessModule, UserRole } from '../types/domain';
+import { buildAppNavigation, type NavIconKey } from '../security/navigation';
 import { ROLE_LABELS, getCountryLabel } from '../utils/formatters';
 import { OfflineBanner, PWAInstallButton } from '../components/pwa/PWAInstallButton';
 import { BrandMark } from '../components/ui/BrandMark';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 
-interface NavItem {
-  to: string;
-  label: string;
-  shortLabel: string;
-  icon: React.ComponentType<{ className?: string }>;
-  priorityMobile?: boolean;
+const NAV_ICONS: Record<NavIconKey, React.ComponentType<{ className?: string }>> = {
+  wallet: Wallet,
+  dashboard: LayoutDashboard,
+  beer: Beer,
+  utensils: UtensilsCrossed,
+  bed: BedDouble,
+  boxes: Boxes,
+  notebook: NotebookPen,
+  fileText: FileText,
+  creditCard: CreditCard,
+  shieldCheck: ShieldCheck,
+  refresh: RefreshCw,
+  settings: Settings,
+};
+
+function isEditableFormControl(el: Element | null): boolean {
+  if (!el) return false;
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+    return true;
+  }
+  if (el instanceof HTMLInputElement) {
+    const ignored = new Set(['checkbox', 'radio', 'file', 'button', 'submit', 'reset']);
+    return !ignored.has(el.type);
+  }
+  return el instanceof HTMLElement && el.isContentEditable;
 }
 
 export const AppShellLayout: React.FC<{
@@ -45,112 +64,60 @@ export const AppShellLayout: React.FC<{
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
 
-  const navItems = useMemo<NavItem[]>(() => {
-    const items: NavItem[] = [
-      {
-        to: '/app',
-        label: 'Tableau & Finances',
-        shortLabel: 'Finances',
-        icon: hasPermission(profile, permissions, 'finance.view_reports')
-          ? Wallet
-          : LayoutDashboard,
-        priorityMobile: true,
-      },
-    ];
+  useAndroidBackClose(drawerOpen, () => setDrawerOpen(false));
 
-    if (isModuleEnabled(organization, modules, BusinessModule.BAR)) {
-      items.push({
-        to: '/app/bar',
-        label: 'Bar & Maquis',
-        shortLabel: 'Bar',
-        icon: Beer,
-        priorityMobile: true,
-      });
-    }
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    let focusOutTimer: number | null = null;
 
-    if (isModuleEnabled(organization, modules, BusinessModule.RESTAURANT)) {
-      items.push({
-        to: '/app/restaurant',
-        label: 'Restauration',
-        shortLabel: 'Restau',
-        icon: UtensilsCrossed,
-        priorityMobile: true,
-      });
-    }
+    const evaluateKeyboardState = () => {
+      const hasInputFocus = isEditableFormControl(document.activeElement);
+      const vv = window.visualViewport;
+      const viewportShrunk = vv ? window.innerHeight - vv.height > 150 : false;
+      setKeyboardOpen(hasInputFocus || viewportShrunk);
+    };
 
-    if (isModuleEnabled(organization, modules, BusinessModule.HEBERGEMENT)) {
-      items.push({
-        to: '/app/hebergement',
-        label: 'Hébergement',
-        shortLabel: 'Chambres',
-        icon: BedDouble,
-        priorityMobile: true,
-      });
-    }
+    const handleFocusIn = () => {
+      if (focusOutTimer !== null) {
+        window.clearTimeout(focusOutTimer);
+        focusOutTimer = null;
+      }
+      evaluateKeyboardState();
+    };
 
-    if (hasPermission(profile, permissions, 'stock.view')) {
-      items.push({
-        to: '/app/stocks',
-        label: 'Stocks & Achats',
-        shortLabel: 'Stocks',
-        icon: Boxes,
-        priorityMobile: true,
-      });
-    }
+    const handleFocusOut = () => {
+      if (focusOutTimer !== null) {
+        window.clearTimeout(focusOutTimer);
+      }
+      focusOutTimer = window.setTimeout(() => {
+        focusOutTimer = null;
+        evaluateKeyboardState();
+      }, 90);
+    };
 
-    items.push({
-      to: '/app/ardoises',
-      label: 'Ardoises clients',
-      shortLabel: 'Ardoises',
-      icon: NotebookPen,
-    });
+    document.addEventListener('focusin', handleFocusIn);
+    document.addEventListener('focusout', handleFocusOut);
+    window.visualViewport?.addEventListener('resize', evaluateKeyboardState);
 
-    if (hasPermission(profile, permissions, 'finance.view_reports')) {
-      items.push({
-        to: '/app/rapports',
-        label: 'Rapports PDF',
-        shortLabel: 'PDF',
-        icon: FileText,
-      });
-    }
+    return () => {
+      if (focusOutTimer !== null) window.clearTimeout(focusOutTimer);
+      document.removeEventListener('focusin', handleFocusIn);
+      document.removeEventListener('focusout', handleFocusOut);
+      window.visualViewport?.removeEventListener('resize', evaluateKeyboardState);
+    };
+  }, []);
 
-    if (profile?.role === UserRole.PATRON) {
-      items.push({
-        to: '/app/abonnement',
-        label: 'Abonnement SasPay',
-        shortLabel: 'Offre',
-        icon: CreditCard,
-      });
-      items.push({
-        to: '/app/equipe-securite',
-        label: 'Équipe & Sécurité',
-        shortLabel: 'Sécurité',
-        icon: ShieldCheck,
-      });
-    }
-
-    items.push({
-      to: '/app/synchronisation',
-      label: 'Synchronisation',
-      shortLabel: 'Synchro',
-      icon: RefreshCw,
-    });
-
-    items.push({
-      to: '/app/parametres',
-      label: 'Paramètres',
-      shortLabel: 'Réglages',
-      icon: Settings,
-    });
-
-    return items;
-  }, [organization, modules, profile, permissions]);
-
-  // Maximum 4 onglets propres en bas sur Android (jamais de texte coupé comme en V1)
-  const mobileTabs = useMemo(
-    () => navItems.filter((item) => item.priorityMobile).slice(0, 4),
-    [navItems]
+  const { navItems, mobileTabs } = useMemo(
+    () =>
+      buildAppNavigation({
+        organization,
+        modules,
+        profile,
+        permissions,
+      }),
+    [organization, modules, profile, permissions]
   );
 
   const handleConfirmLogout = async () => {
@@ -165,7 +132,7 @@ export const AppShellLayout: React.FC<{
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col lg:flex-row">
+    <div className="min-h-dvh bg-slate-50 text-slate-900 flex flex-col lg:flex-row">
       {/* Sidebar Desktop */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-slate-200 bg-white">
         <div className="flex h-16 items-center px-5 border-b border-slate-200">
@@ -186,7 +153,7 @@ export const AppShellLayout: React.FC<{
         <nav aria-label="Menu principal" className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
           {navItems.map((item) => {
             const active = location.pathname === item.to;
-            const Icon = item.icon;
+            const Icon = NAV_ICONS[item.iconKey];
             return (
               <Link
                 key={item.to}
@@ -227,7 +194,7 @@ export const AppShellLayout: React.FC<{
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
+      <div className="flex-1 lg:pl-64 flex flex-col min-h-dvh">
         <OfflineBanner />
 
         {isLocalDevMode && (
@@ -241,27 +208,29 @@ export const AppShellLayout: React.FC<{
           </div>
         )}
 
-        {/* Mobile Top Bar (52px) */}
-        <header className="lg:hidden sticky top-0 z-30 h-[52px] border-b border-slate-200 bg-white/95 backdrop-blur-xs px-3 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Ouvrir le menu complet"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <span className="font-display text-base font-semibold text-slate-900 truncate">
-            {pageTitle}
-          </span>
-          <button
-            type="button"
-            onClick={() => setConfirmLogout(true)}
-            aria-label="Se déconnecter"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100"
-          >
-            <LogOut className="w-5 h-5" />
-          </button>
+        {/* Mobile Top Bar (safe-area + min 52px) */}
+        <header className="lg:hidden sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs mobile-header-safe">
+          <div className="min-h-[52px] px-3 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Ouvrir le menu complet"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <span className="font-display text-base font-semibold text-slate-900 truncate">
+              {pageTitle}
+            </span>
+            <button
+              type="button"
+              onClick={() => setConfirmLogout(true)}
+              aria-label="Se déconnecter"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100"
+            >
+              <LogOut className="w-5 h-5" />
+            </button>
+          </div>
         </header>
 
         {/* Desktop Top Bar */}
@@ -294,25 +263,28 @@ export const AppShellLayout: React.FC<{
           </div>
         </header>
 
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-5 pb-24 lg:pb-10">
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-5 mobile-main-pb lg:pb-10">
           <div className="mx-auto max-w-6xl">{children}</div>
         </main>
 
-        {/* Mobile Bottom Thumb Bar (64px) — 4 onglets nets sans troncature */}
+        {/* Mobile Bottom Thumb Bar — largeur proportionnelle dynamique (1 à 5 onglets selon rôle et modules actifs), masquée pendant la saisie clavier */}
         <nav
           aria-label="Navigation rapide Android"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 border-t border-slate-200 bg-white/95 backdrop-blur-xs grid grid-cols-4 items-center px-1"
+          className={[
+            'lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-xs mobile-bottom-nav-safe px-1 pt-1 items-stretch',
+            keyboardOpen ? 'hidden' : 'flex',
+          ].join(' ')}
         >
           {mobileTabs.map((tab) => {
             const active = location.pathname === tab.to;
-            const Icon = tab.icon;
+            const Icon = NAV_ICONS[tab.iconKey];
             return (
               <Link
                 key={tab.to}
                 to={tab.to}
                 className={[
-                  'flex flex-col items-center justify-center min-h-[48px] rounded-xl px-1 transition-colors',
-                  active ? 'text-teal-800 font-semibold' : 'text-slate-500 hover:text-slate-800',
+                  'flex-1 min-w-0 flex flex-col items-center justify-center min-h-[54px] rounded-xl px-1 py-1 transition-colors',
+                  active ? 'text-teal-800 bg-teal-50/70 font-semibold' : 'text-slate-500 hover:text-slate-800',
                 ].join(' ')}
               >
                 <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
@@ -333,7 +305,7 @@ export const AppShellLayout: React.FC<{
             onClick={() => setDrawerOpen(false)}
             aria-hidden="true"
           />
-          <div className="relative w-72 max-w-[85vw] bg-white h-full flex flex-col shadow-xl">
+          <div className="relative w-72 max-w-[85vw] bg-white h-full flex flex-col shadow-xl mobile-header-safe mobile-bottom-nav-safe">
             <div className="h-14 px-4 border-b border-slate-200 flex items-center justify-between">
               <BrandMark />
               <button
@@ -354,7 +326,7 @@ export const AppShellLayout: React.FC<{
             <nav className="flex-1 overflow-y-auto p-3 space-y-1">
               {navItems.map((item) => {
                 const active = location.pathname === item.to;
-                const Icon = item.icon;
+                const Icon = NAV_ICONS[item.iconKey];
                 return (
                   <Link
                     key={item.to}

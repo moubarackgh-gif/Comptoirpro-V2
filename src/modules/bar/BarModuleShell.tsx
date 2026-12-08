@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import { Minus, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { InputField } from '../../components/ui/InputField';
@@ -15,6 +16,7 @@ import {
   formatCrateStockBreakdown,
   isLowStock,
 } from '../../domain/businessEngines';
+import { useAndroidBackClose } from '../../hooks/useAndroidBackClose';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { AppShellLayout } from '../../layouts/AppShellLayout';
 import { hasPermission, isModuleEnabled } from '../../security/permissions';
@@ -84,6 +86,10 @@ export const BarModuleShell: React.FC = () => {
   const [cancelTarget, setCancelTarget] = useState<BarSale | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelMode, setCancelMode] = useState<'cancelled' | 'refunded'>('cancelled');
+
+  useAndroidBackClose(Boolean(cancelTarget), () => {
+    if (!busy) setCancelTarget(null);
+  });
 
   const canManageProducts =
     profile?.role === UserRole.PATRON || profile?.role === UserRole.RESPONSABLE;
@@ -313,15 +319,7 @@ export const BarModuleShell: React.FC = () => {
   };
 
   if (!enabled) {
-    return (
-      <AppShellLayout pageTitle="Bar & Maquis">
-        <FeedbackBanner
-          tone="warning"
-          title="Module Bar non activé"
-          message="Activez le module Bar dans votre offre pour accéder au comptoir et aux stocks boissons."
-        />
-      </AppShellLayout>
-    );
+    return <Navigate to="/app" replace />;
   }
 
   return (
@@ -406,14 +404,14 @@ export const BarModuleShell: React.FC = () => {
                       placeholder="Rechercher une boisson..."
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
-                      className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-sm"
+                      className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-base"
                     />
                   </div>
                   <select
                     value={selectedCat}
                     onChange={(e) => setSelectedCat(e.target.value)}
                     aria-label="Filtrer par catégorie"
-                    className="min-h-[46px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm"
+                    className="min-h-[46px] rounded-xl border border-slate-300 bg-white px-3.5 text-base"
                   >
                     <option value="all">Toutes catégories</option>
                     {barCategories.map((c) => (
@@ -597,7 +595,7 @@ export const BarModuleShell: React.FC = () => {
                       <select
                         value={creditCustomerId}
                         onChange={(e) => setCreditCustomerId(e.target.value)}
-                        className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                        className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-base"
                       >
                         <option value="">-- Sélectionner un client --</option>
                         {(snapshot?.creditCustomers ?? []).map((c) => (
@@ -637,7 +635,7 @@ export const BarModuleShell: React.FC = () => {
                     placeholder="Ex. Bières, Sucreries, Vins"
                     value={catName}
                     onChange={(e) => setCatName(e.target.value)}
-                    className="flex-1 min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm"
+                    className="flex-1 min-h-[44px] rounded-xl border border-slate-300 px-3 text-base"
                     required
                   />
                   <Button type="submit" variant="secondary" loading={busy}>
@@ -668,7 +666,7 @@ export const BarModuleShell: React.FC = () => {
                     <select
                       value={prodCatId}
                       onChange={(e) => setProdCatId(e.target.value)}
-                      className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                      className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base"
                     >
                       <option value="">Sans catégorie</option>
                       {barCategories.map((c) => (
@@ -770,7 +768,7 @@ export const BarModuleShell: React.FC = () => {
                       <select
                         value={initialMode}
                         onChange={(e) => setInitialMode(e.target.value as 'crates' | 'units')}
-                        className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                        className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base"
                       >
                         {hasCrate && <option value="crates">Casiers</option>}
                         <option value="units">{unitLabel}s</option>
@@ -912,10 +910,13 @@ export const BarModuleShell: React.FC = () => {
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setCancelTarget(null);
+          }}
         >
           <form
             onSubmit={(e) => void handleConfirmCancelSale(e)}
-            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white p-6 space-y-4"
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white p-6 mobile-sheet-safe space-y-4 max-h-[90dvh] overflow-y-auto"
           >
             <h3 className="font-display text-lg font-bold text-slate-900">
               Annuler / Rembourser {cancelTarget.sale_number}

@@ -46,7 +46,7 @@ export const SplashScreen: React.FC = () => {
       role="status"
       aria-label="Chargement de COMPTOIRPRO"
       className={[
-        'fixed inset-0 z-[100] flex flex-col items-center justify-between px-6 py-12 text-white transition-opacity duration-300',
+        'fixed inset-0 z-[100] flex flex-col items-center justify-between px-6 splash-safe text-white transition-opacity duration-300',
         fading ? 'opacity-0 pointer-events-none' : 'opacity-100',
       ].join(' ')}
       style={{ backgroundColor: '#041819' }}

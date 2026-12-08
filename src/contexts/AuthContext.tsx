@@ -6,6 +6,7 @@ import {
   signOutAndPurge,
   verifyCurrentDeviceSession,
 } from '../services/authService';
+import { invalidateWorkspaceCache } from '../services/commercialStore';
 import {
   BusinessModule,
   OrgStatus,
@@ -34,7 +35,7 @@ interface AuthContextValue {
   aal: 'aal1' | 'aal2';
   deviceRevokedMessage: string | null;
   contextError: string | null;
-  refreshContext: () => Promise<void>;
+  refreshContext: (force?: boolean) => Promise<void>;
   enterLocalDevWorkspace: (role: UserRole.PATRON | UserRole.SUPER_ADMIN) => void;
   enterDemoDevicePersona: (personaKey: DemoDevicePersonaKey) => Promise<void>;
   logout: () => Promise<void>;
@@ -90,12 +91,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const lastTokenRef = React.useRef<string | null>(null);
   const inflightTokenRef = React.useRef<string | null>(null);
+  const lastSyncAtRef = React.useRef<number>(0);
+  const lastModuleSignatureRef = React.useRef<string>('');
+  const sessionRef = React.useRef<Session | null>(null);
+  sessionRef.current = session;
+  const isLocalDevModeRef = React.useRef<boolean>(false);
+  isLocalDevModeRef.current = isLocalDevMode;
 
   const loadUserContext = useCallback(
-    async (activeSession: Session | null, force = false) => {
+    async (
+      activeSession: Session | null,
+      force = false,
+      options?: { silent?: boolean }
+    ) => {
       if (!activeSession?.user) {
         lastTokenRef.current = null;
         inflightTokenRef.current = null;
+        lastSyncAtRef.current = 0;
+        lastModuleSignatureRef.current = '';
         resetContextState();
         setLoading(false);
         return;
@@ -105,9 +118,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!force && (lastTokenRef.current === tokenKey || inflightTokenRef.current === tokenKey)) {
         return;
       }
+      if (force && inflightTokenRef.current === tokenKey) {
+        return;
+      }
       inflightTokenRef.current = tokenKey;
 
-      setLoading(true);
+      const silent = Boolean(options?.silent && lastTokenRef.current !== null);
+      if (!silent) {
+        setLoading(true);
+      }
       setContextError(null);
 
       try {
@@ -118,6 +137,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
           await signOutAndPurge();
           lastTokenRef.current = null;
+          lastSyncAtRef.current = 0;
+          lastModuleSignatureRef.current = '';
           setSession(null);
           resetContextState();
           setLoading(false);
@@ -126,7 +147,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const ctx = await fetchMyAuthContext(activeSession.user.id);
         if (ctx) {
+          const enabledList = (ctx.modules ?? [])
+            .filter((m) => m.is_enabled)
+            .map((m) => m.module)
+            .sort()
+            .join(',');
+          const permsList = (ctx.permissions ?? []).slice().sort().join(',');
+          const signature = `${ctx.organization?.id ?? 'none'}:${ctx.organization?.status ?? 'none'}:${enabledList}:${ctx.profile?.role ?? 'none'}:${permsList}`;
+
+          if (
+            lastModuleSignatureRef.current &&
+            lastModuleSignatureRef.current !== signature &&
+            ctx.organization?.id
+          ) {
+            invalidateWorkspaceCache(ctx.organization.id);
+          }
+
+          lastModuleSignatureRef.current = signature;
           lastTokenRef.current = tokenKey;
+          lastSyncAtRef.current = Date.now();
           setProfile(ctx.profile);
           setOrganization(ctx.organization);
           setModules(ctx.modules ?? []);
@@ -134,19 +173,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setAal(ctx.aal ?? 'aal1');
         } else {
           lastTokenRef.current = null;
+          lastModuleSignatureRef.current = '';
           resetContextState();
         }
       } catch (err) {
-        const message =
-          err && typeof err === 'object' && 'message' in err
-            ? String((err as { message: unknown }).message)
-            : 'Impossible de charger votre profil entreprise.';
-        setContextError(message);
+        if (!silent) {
+          const message =
+            err && typeof err === 'object' && 'message' in err
+              ? String((err as { message: unknown }).message)
+              : 'Impossible de charger votre profil entreprise.';
+          setContextError(message);
+        }
       } finally {
         if (inflightTokenRef.current === tokenKey) {
           inflightTokenRef.current = null;
         }
-        setLoading(false);
+        if (!silent) {
+          setLoading(false);
+        }
       }
     },
     [resetContextState]
@@ -178,6 +222,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       mounted = false;
       subscription.unsubscribe();
+    };
+  }, [loadUserContext]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || typeof window === 'undefined' || typeof document === 'undefined') {
+      return;
+    }
+
+    const triggerSilentRevalidate = (minIntervalMs: number) => {
+      if (isLocalDevModeRef.current || !sessionRef.current) return;
+      if (document.visibilityState === 'hidden') return;
+      if (Date.now() - lastSyncAtRef.current < minIntervalMs) return;
+      void loadUserContext(sessionRef.current, true, { silent: true });
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        triggerSilentRevalidate(15_000);
+      }
+    };
+    const handleFocus = () => triggerSilentRevalidate(15_000);
+    const handleOnline = () => triggerSilentRevalidate(3_000);
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('online', handleOnline);
     };
   }, [loadUserContext]);
 
@@ -235,16 +310,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   );
 
-  const refreshContext = useCallback(async () => {
-    const supabase = getSupabaseClient();
-    if (!supabase) return;
-    const { data } = await supabase.auth.getSession();
-    setSession(data.session);
-    await loadUserContext(data.session);
-  }, [loadUserContext]);
+  const refreshContext = useCallback(
+    async (force = true) => {
+      const supabase = getSupabaseClient();
+      if (!supabase) return;
+      const { data } = await supabase.auth.getSession();
+      setSession(data.session);
+      await loadUserContext(data.session, force, { silent: lastTokenRef.current !== null });
+    },
+    [loadUserContext]
+  );
 
   const logout = useCallback(async () => {
     setDeviceRevokedMessage(null);
+    lastTokenRef.current = null;
+    lastSyncAtRef.current = 0;
+    lastModuleSignatureRef.current = '';
     await signOutAndPurge();
     setSession(null);
     resetContextState();

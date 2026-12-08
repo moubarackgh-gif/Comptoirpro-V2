@@ -220,7 +220,7 @@ export const ArdoisesPage: React.FC = () => {
                       <select
                         value={repayMethod}
                         onChange={(e) => setRepayMethod(e.target.value as PaymentMethod)}
-                        className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                        className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900"
                       >
                         <option value="especes">Espèces</option>
                         <option value="mobile_money">Mobile Money</option>
@@ -259,7 +259,7 @@ export const ArdoisesPage: React.FC = () => {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Rechercher un client par nom ou téléphone..."
-                    className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-sm text-slate-900"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-base text-slate-900"
                   />
                 </div>
               </div>

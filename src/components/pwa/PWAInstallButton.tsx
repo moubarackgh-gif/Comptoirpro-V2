@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Download, RefreshCw, Smartphone, WifiOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAndroidBackClose } from '../../hooks/useAndroidBackClose';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { Button } from '../ui/Button';
@@ -10,6 +11,7 @@ export const PWA_UPDATE_EVENT = 'comptoirpro:sw-update-ready';
 export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  useAndroidBackClose(showIOSGuide, () => setShowIOSGuide(false));
 
   if (isInstalled) {
     return null;
@@ -46,7 +48,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
             role="dialog"
             aria-modal="true"
           >
-            <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 p-6 shadow-xl">
+            <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 p-6 mobile-sheet-safe shadow-xl">
               <h3 className="font-display text-lg font-bold text-slate-900">
                 Installer COMPTOIRPRO
               </h3>
@@ -112,7 +114,7 @@ export const PWAUpdateBanner: React.FC = () => {
   return (
     <div
       role="status"
-      className="fixed bottom-20 lg:bottom-4 right-4 left-4 sm:left-auto z-50 max-w-sm rounded-2xl border border-teal-700/30 bg-slate-950 text-white p-4 shadow-xl flex items-center justify-between gap-3"
+      className="fixed pwa-update-banner-pos right-4 left-4 sm:left-auto z-50 max-w-sm rounded-2xl border border-teal-700/30 bg-slate-950 text-white p-4 shadow-xl flex items-center justify-between gap-3"
     >
       <div className="text-xs">
         <p className="font-semibold text-white">Nouvelle version disponible</p>

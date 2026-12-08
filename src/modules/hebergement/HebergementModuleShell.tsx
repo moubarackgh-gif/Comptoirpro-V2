@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import { BedDouble } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { InputField } from '../../components/ui/InputField';
@@ -9,6 +10,7 @@ import {
   SemanticStatusText,
 } from '../../components/ui/StateViews';
 import { useAuth } from '../../contexts/AuthContext';
+import { useAndroidBackClose } from '../../hooks/useAndroidBackClose';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { AppShellLayout } from '../../layouts/AppShellLayout';
 import { hasPermission, isModuleEnabled } from '../../security/permissions';
@@ -69,6 +71,13 @@ export const HebergementModuleShell: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [actionOk, setActionOk] = useState<string | null>(null);
+
+  useAndroidBackClose(Boolean(checkInRoomTarget), () => {
+    if (!busy) setCheckInRoomTarget(null);
+  });
+  useAndroidBackClose(Boolean(stayActionTarget), () => {
+    if (!busy) setStayActionTarget(null);
+  });
 
   const canManageRooms = profile?.role === UserRole.PATRON || profile?.role === UserRole.RESPONSABLE;
   const canOpenCash = hasPermission(profile, permissions, 'cash.open_close');
@@ -208,15 +217,7 @@ export const HebergementModuleShell: React.FC = () => {
   };
 
   if (!enabled) {
-    return (
-      <AppShellLayout pageTitle="Hébergement">
-        <FeedbackBanner
-          tone="warning"
-          title="Module Hébergement non activé"
-          message="Ce module n’est pas encore activé pour votre établissement."
-        />
-      </AppShellLayout>
-    );
+    return <Navigate to="/app" replace />;
   }
 
   return (
@@ -266,7 +267,7 @@ export const HebergementModuleShell: React.FC = () => {
                 type="number"
                 value={openingFloat}
                 onChange={(e) => setOpeningFloat(e.target.value)}
-                className="w-36 min-h-[44px] rounded-xl border border-amber-300 bg-white px-3 font-mono text-sm"
+                className="w-36 min-h-[44px] rounded-xl border border-amber-300 bg-white px-3 font-mono text-base"
               />
               <Button
                 onClick={() =>
@@ -511,10 +512,13 @@ export const HebergementModuleShell: React.FC = () => {
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 p-0 sm:p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setCheckInRoomTarget(null);
+          }}
         >
           <form
             onSubmit={(e) => void handleCheckIn(e)}
-            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl bg-white p-6 space-y-3.5 max-h-[90vh] overflow-y-auto"
+            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl bg-white p-6 mobile-sheet-safe space-y-3.5 max-h-[90dvh] overflow-y-auto"
           >
             <h3 className="font-display text-lg font-bold text-slate-900">
               Arrivée · Chambre {checkInRoomTarget.room_number} (
@@ -605,10 +609,13 @@ export const HebergementModuleShell: React.FC = () => {
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setStayActionTarget(null);
+          }}
         >
           <form
             onSubmit={(e) => void handleStayAction(e)}
-            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white p-6 space-y-4"
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white p-6 mobile-sheet-safe space-y-4 max-h-[90dvh] overflow-y-auto"
           >
             <h3 className="font-display text-lg font-bold text-slate-900">
               {stayActionTarget.mode === 'extend'
@@ -677,7 +684,7 @@ export const HebergementModuleShell: React.FC = () => {
                       <select
                         value={creditCustomerId}
                         onChange={(e) => setCreditCustomerId(e.target.value)}
-                        className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm"
+                        className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-base"
                         required
                       >
                         <option value="">-- Client Ardoise --</option>
@@ -699,7 +706,7 @@ export const HebergementModuleShell: React.FC = () => {
                     <select
                       value={nextRoomStatus}
                       onChange={(e) => setNextRoomStatus(e.target.value as RoomStatus)}
-                      className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm"
+                      className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-base"
                     >
                       <option value="a_nettoyer">À nettoyer</option>
                       <option value="a_preparer">À préparer</option>

@@ -20,10 +20,10 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ title, subtitle, childre
     }`;
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-dvh flex flex-col bg-slate-50 text-slate-900">
       <OfflineBanner />
 
-      <header className="border-b border-slate-200 bg-white">
+      <header className="border-b border-slate-200 bg-white mobile-header-safe">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-4 sm:px-6 h-14">
           <Link to="/connexion" className="shrink-0">
             <BrandMark />
@@ -125,7 +125,7 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ title, subtitle, childre
         </div>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-4 px-4 sm:px-6">
+      <footer className="border-t border-slate-200 bg-white py-4 px-4 sm:px-6 mobile-bottom-nav-safe">
         <div className="mx-auto max-w-6xl flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
           <span>COMPTOIRPRO — Édité par Moubarack Gh.</span>
           <span>Devise FCFA (XOF) · Espace professionnel réservé aux équipes</span>

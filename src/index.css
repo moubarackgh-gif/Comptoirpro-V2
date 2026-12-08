@@ -10,6 +10,26 @@
   html {
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overscroll-behavior-y: contain;
+    overflow-x: clip;
+  }
+
+  body {
+    min-height: 100dvh;
+    overscroll-behavior-y: contain;
+    overflow-x: clip;
+    touch-action: manipulation;
+  }
+
+  button,
+  a,
+  [role='button'],
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
   }
 
   h1, h2, h3, h4 {
@@ -19,6 +39,55 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Empêche le zoom automatique sur Android WebView / Chrome lors du focus d'un champ */
+@media (max-width: 1024px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='file']),
+  select,
+  textarea {
+    font-size: max(16px, 1rem);
+  }
+}
+
+/* Utilitaires safe-area pour écrans Android à encoche et barre de navigation gestuelle */
+.mobile-header-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.mobile-bottom-nav-safe {
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px));
+}
+
+.mobile-main-pb {
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+.mobile-sheet-safe {
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+.splash-safe {
+  padding-top: calc(2.5rem + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(2.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+.pwa-update-banner-pos {
+  bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  .mobile-main-pb {
+    padding-bottom: 2rem;
+  }
+
+  .mobile-sheet-safe {
+    padding-bottom: 1.5rem;
+  }
+
+  .pwa-update-banner-pos {
+    bottom: 1rem;
   }
 }
 

@@ -2,7 +2,7 @@
 
 ## 1. Prérequis
 
-- Node.js 20+
+- **Node.js 22.23.5 LTS** (minimum requis par Vite 8 : `>= 22.12.0`, verrouillé dans `.node-version` et `package.json`)
 - Un compte **Supabase Free**
 - Un compte **GitHub Free** + **Netlify Free**
 - Un compte **SasPay** (pour les paiements Mobile Money d’abonnement)

@@ -584,9 +584,9 @@ export const SuperAdminConsolePage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className="min-h-dvh bg-slate-50 text-slate-900 flex flex-col">
       <OfflineBanner />
-      <header className="border-b border-slate-200 bg-white">
+      <header className="border-b border-slate-200 bg-white mobile-header-safe">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <BrandMark />
@@ -607,7 +607,7 @@ export const SuperAdminConsolePage: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 sm:py-8 mobile-bottom-nav-safe space-y-6">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="flex items-start gap-3">
             <ShieldCheck className="w-5 h-5 text-teal-800 shrink-0 mt-0.5" aria-hidden="true" />
@@ -993,7 +993,7 @@ export const SuperAdminConsolePage: React.FC = () => {
                       resetCleanupFlowForSelection();
                       void listCleanupReportsAdmin(e.target.value).then(setCleanupHistory);
                     }}
-                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900"
                   >
                     {orgs.map((o) => (
                       <option key={o.id} value={o.id}>
@@ -1015,7 +1015,7 @@ export const SuperAdminConsolePage: React.FC = () => {
                       setRetentionDays(Number(e.target.value));
                       resetCleanupFlowForSelection();
                     }}
-                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900 tabular-nums"
+                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base font-mono text-slate-900 tabular-nums"
                   />
                 </div>
               </div>
@@ -1433,7 +1433,7 @@ export const SuperAdminConsolePage: React.FC = () => {
                   <select
                     value={archiveOrgId}
                     onChange={(e) => setArchiveOrgId(e.target.value)}
-                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900"
                   >
                     {orgs.map((o) => (
                       <option key={o.id} value={o.id}>
@@ -1451,7 +1451,7 @@ export const SuperAdminConsolePage: React.FC = () => {
                     type="date"
                     value={archiveStart}
                     onChange={(e) => setArchiveStart(e.target.value)}
-                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900"
+                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base font-mono text-slate-900"
                   />
                 </div>
 
@@ -1463,7 +1463,7 @@ export const SuperAdminConsolePage: React.FC = () => {
                     type="date"
                     value={archiveEnd}
                     onChange={(e) => setArchiveEnd(e.target.value)}
-                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900"
+                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base font-mono text-slate-900"
                   />
                 </div>
               </div>
@@ -1628,7 +1628,7 @@ export const SuperAdminConsolePage: React.FC = () => {
                       setSaspayOrgId(nextId);
                       void loadSasPayDiagnostics(nextId).then(setSaspayDiag).catch(() => {});
                     }}
-                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900"
                   >
                     {orgs.map((o) => (
                       <option key={o.id} value={o.id}>

@@ -73,10 +73,22 @@ interface ComptoirProDB extends DBSchema {
       'by-idempotency': string;
     };
   };
+  mfa_vault_keys: {
+    key: string;
+    value: {
+      user_id: string;
+      key: CryptoKey;
+      created_at: string;
+    };
+  };
+  mfa_pending_vault: {
+    key: string;
+    value: EncryptedMfaRecord;
+  };
 }
 
 const DB_NAME = 'comptoirpro_offline_v1';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 let dbPromise: Promise<IDBPDatabase<ComptoirProDB>> | null = null;
 
@@ -85,6 +97,8 @@ const memoryMeta = new Map<string, string>();
 const memoryContext = new Map<string, AuthContextPayload>();
 const memoryWorkspaces = new Map<string, WorkspaceSnapshot>();
 const memorySyncQueue = new Map<string, OfflineSyncItem>();
+const memoryMfaKeys = new Map<string, CryptoKey>();
+const memoryMfaPendingVault = new Map<string, EncryptedMfaRecord>();
 
 function hasIndexedDB(): boolean {
   return typeof indexedDB !== 'undefined';
@@ -95,6 +109,8 @@ export function resetOfflineMemoryStoresForTests(): void {
   memoryContext.clear();
   memoryWorkspaces.clear();
   memorySyncQueue.clear();
+  memoryMfaKeys.clear();
+  memoryMfaPendingVault.clear();
 }
 
 export function getOfflineDB(): Promise<IDBPDatabase<ComptoirProDB>> {
@@ -120,6 +136,12 @@ export function getOfflineDB(): Promise<IDBPDatabase<ComptoirProDB>> {
           if (!queueStore.indexNames.contains('by-idempotency')) {
             queueStore.createIndex('by-idempotency', 'idempotency_key', { unique: true });
           }
+        }
+        if (!db.objectStoreNames.contains('mfa_vault_keys')) {
+          db.createObjectStore('mfa_vault_keys', { keyPath: 'user_id' });
+        }
+        if (!db.objectStoreNames.contains('mfa_pending_vault')) {
+          db.createObjectStore('mfa_pending_vault', { keyPath: 'user_id' });
         }
       },
     });
@@ -278,6 +300,7 @@ export async function getPendingSyncCount(organizationId?: string): Promise<numb
 }
 
 export async function clearTenantCacheOnLogout(): Promise<void> {
+  await clearEncryptedPendingTotp();
   if (!hasIndexedDB()) {
     memoryContext.clear();
     memoryWorkspaces.clear();
@@ -288,4 +311,351 @@ export async function clearTenantCacheOnLogout(): Promise<void> {
   await db.clear('cached_context');
   await db.clear('cached_workspaces');
   await db.clear('sync_queue');
+}
+
+export interface PendingTotpVaultPayload {
+  userId: string;
+  factorId: string;
+  qrCode: string;
+  secret: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export type PendingTotpVaultReadResult =
+  | { state: 'missing' }
+  | { state: 'expired'; factorId: string }
+  | { state: 'valid'; entry: PendingTotpVaultPayload };
+
+export interface PendingTotpVaultLike {
+  save: (entry: PendingTotpVaultPayload) => Promise<void>;
+  load: (userId: string, nowMs?: number) => Promise<PendingTotpVaultReadResult>;
+  clear: (userId?: string) => Promise<void>;
+}
+
+interface EncryptedMfaRecord {
+  user_id: string;
+  factor_id: string;
+  iv: number[];
+  ciphertext: number[];
+  created_at: number;
+  expires_at: number;
+}
+
+function getSubtleCrypto(): SubtleCrypto | null {
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.crypto?.subtle) {
+      return globalThis.crypto.subtle;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function buildMfaAad(userId: string): BufferSource {
+  return new TextEncoder().encode(`comptoirpro-mfa:${userId}`);
+}
+
+function isValidVaultPayload(
+  parsed: Partial<PendingTotpVaultPayload> | null,
+  expectedUserId: string
+): parsed is PendingTotpVaultPayload {
+  return Boolean(
+    parsed &&
+      parsed.userId === expectedUserId &&
+      typeof parsed.factorId === 'string' &&
+      parsed.factorId.length > 0 &&
+      typeof parsed.qrCode === 'string' &&
+      parsed.qrCode.length > 0 &&
+      typeof parsed.secret === 'string' &&
+      parsed.secret.length > 0 &&
+      typeof parsed.createdAt === 'number' &&
+      Number.isFinite(parsed.createdAt) &&
+      typeof parsed.expiresAt === 'number' &&
+      Number.isFinite(parsed.expiresAt)
+  );
+}
+
+async function createNonExtractableAesKey(subtle: SubtleCrypto): Promise<CryptoKey> {
+  return subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function getOrCreateVaultKey(
+  userId: string,
+  subtle: SubtleCrypto,
+  customKeyMap?: Map<string, CryptoKey>
+): Promise<CryptoKey> {
+  if (customKeyMap) {
+    const existing = customKeyMap.get(userId);
+    if (existing) return existing;
+    const generated = await createNonExtractableAesKey(subtle);
+    customKeyMap.set(userId, generated);
+    return generated;
+  }
+
+  if (!hasIndexedDB()) {
+    const existing = memoryMfaKeys.get(userId);
+    if (existing) return existing;
+    const generated = await createNonExtractableAesKey(subtle);
+    memoryMfaKeys.set(userId, generated);
+    return generated;
+  }
+
+  const db = await getOfflineDB();
+  const stored = await db.get('mfa_vault_keys', userId);
+  if (stored?.key) {
+    return stored.key;
+  }
+  const generated = await createNonExtractableAesKey(subtle);
+  await db.put('mfa_vault_keys', {
+    user_id: userId,
+    key: generated,
+    created_at: new Date().toISOString(),
+  });
+  return generated;
+}
+
+async function getExistingVaultKey(
+  userId: string,
+  customKeyMap?: Map<string, CryptoKey>
+): Promise<CryptoKey | null> {
+  if (customKeyMap) {
+    return customKeyMap.get(userId) ?? null;
+  }
+  if (!hasIndexedDB()) {
+    return memoryMfaKeys.get(userId) ?? null;
+  }
+  const db = await getOfflineDB();
+  const stored = await db.get('mfa_vault_keys', userId);
+  return stored?.key ?? null;
+}
+
+async function encryptPayloadRecord(
+  entry: PendingTotpVaultPayload,
+  subtle: SubtleCrypto,
+  key: CryptoKey
+): Promise<EncryptedMfaRecord> {
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const encoded = new TextEncoder().encode(JSON.stringify(entry));
+  const encryptedBuf = await subtle.encrypt(
+    {
+      name: 'AES-GCM',
+      iv,
+      additionalData: buildMfaAad(entry.userId),
+    },
+    key,
+    encoded
+  );
+  return {
+    user_id: entry.userId,
+    factor_id: entry.factorId,
+    iv: Array.from(iv),
+    ciphertext: Array.from(new Uint8Array(encryptedBuf)),
+    created_at: entry.createdAt,
+    expires_at: entry.expiresAt,
+  };
+}
+
+async function decryptPayloadRecord(
+  record: EncryptedMfaRecord,
+  expectedUserId: string,
+  subtle: SubtleCrypto,
+  key: CryptoKey
+): Promise<PendingTotpVaultPayload | null> {
+  try {
+    const decrypted = await subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: new Uint8Array(record.iv),
+        additionalData: buildMfaAad(expectedUserId),
+      },
+      key,
+      new Uint8Array(record.ciphertext)
+    );
+    const json = new TextDecoder().decode(decrypted);
+    const parsed = JSON.parse(json) as Partial<PendingTotpVaultPayload> | null;
+    if (!isValidVaultPayload(parsed, expectedUserId)) {
+      return null;
+    }
+    if (parsed.factorId !== record.factor_id) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveEncryptedPendingTotp(entry: PendingTotpVaultPayload): Promise<void> {
+  const subtle = getSubtleCrypto();
+  if (!subtle || !entry.userId) return;
+  try {
+    const key = await getOrCreateVaultKey(entry.userId, subtle);
+    const record = await encryptPayloadRecord(entry, subtle, key);
+    if (!hasIndexedDB()) {
+      memoryMfaPendingVault.set(entry.userId, record);
+      return;
+    }
+    const db = await getOfflineDB();
+    await db.put('mfa_pending_vault', record);
+  } catch {
+    // Graceful fallback if IndexedDB or WebCrypto is unavailable in restricted mode
+  }
+}
+
+export async function loadEncryptedPendingTotp(
+  userId: string,
+  nowMs = Date.now()
+): Promise<PendingTotpVaultReadResult> {
+  const subtle = getSubtleCrypto();
+  if (!subtle || !userId) return { state: 'missing' };
+
+  try {
+    const record = !hasIndexedDB()
+      ? (memoryMfaPendingVault.get(userId) ?? null)
+      : ((await (await getOfflineDB()).get('mfa_pending_vault', userId)) ?? null);
+
+    if (!record) return { state: 'missing' };
+
+    if (nowMs >= record.expires_at) {
+      await clearEncryptedPendingTotp(userId);
+      return { state: 'expired', factorId: record.factor_id };
+    }
+
+    const key = await getExistingVaultKey(userId);
+    if (!key) {
+      await clearEncryptedPendingTotp(userId);
+      return { state: 'missing' };
+    }
+
+    const decrypted = await decryptPayloadRecord(record, userId, subtle, key);
+    if (!decrypted) {
+      await clearEncryptedPendingTotp(userId);
+      return { state: 'missing' };
+    }
+
+    if (nowMs >= decrypted.expiresAt) {
+      await clearEncryptedPendingTotp(userId);
+      return { state: 'expired', factorId: decrypted.factorId };
+    }
+
+    return { state: 'valid', entry: decrypted };
+  } catch {
+    await clearEncryptedPendingTotp(userId);
+    return { state: 'missing' };
+  }
+}
+
+export async function clearEncryptedPendingTotp(userId?: string): Promise<void> {
+  try {
+    if (!hasIndexedDB()) {
+      if (userId) {
+        memoryMfaPendingVault.delete(userId);
+        memoryMfaKeys.delete(userId);
+      } else {
+        memoryMfaPendingVault.clear();
+        memoryMfaKeys.clear();
+      }
+      return;
+    }
+    const db = await getOfflineDB();
+    if (userId) {
+      await db.delete('mfa_pending_vault', userId);
+      await db.delete('mfa_vault_keys', userId);
+    } else {
+      await db.clear('mfa_pending_vault');
+      await db.clear('mfa_vault_keys');
+    }
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+export const defaultPendingTotpVault: PendingTotpVaultLike = {
+  save: saveEncryptedPendingTotp,
+  load: loadEncryptedPendingTotp,
+  clear: clearEncryptedPendingTotp,
+};
+
+export function createMemoryEncryptedPendingTotpVault(): PendingTotpVaultLike & {
+  dumpCiphertextRecords: () => Array<{
+    user_id: string;
+    factor_id: string;
+    ciphertextHex: string;
+    expires_at: number;
+  }>;
+  rekeyRecordForTamperTest: (fromUserId: string, toUserId: string) => void;
+} {
+  const keys = new Map<string, CryptoKey>();
+  const records = new Map<string, EncryptedMfaRecord>();
+
+  return {
+    async save(entry) {
+      const subtle = getSubtleCrypto();
+      if (!subtle || !entry.userId) return;
+      const key = await getOrCreateVaultKey(entry.userId, subtle, keys);
+      const record = await encryptPayloadRecord(entry, subtle, key);
+      records.set(entry.userId, record);
+    },
+    async load(userId, nowMs = Date.now()) {
+      const subtle = getSubtleCrypto();
+      if (!subtle || !userId) return { state: 'missing' };
+      const record = records.get(userId);
+      if (!record) return { state: 'missing' };
+      if (nowMs >= record.expires_at) {
+        records.delete(userId);
+        keys.delete(userId);
+        return { state: 'expired', factorId: record.factor_id };
+      }
+      const key = await getExistingVaultKey(userId, keys);
+      if (!key) {
+        records.delete(userId);
+        return { state: 'missing' };
+      }
+      const decrypted = await decryptPayloadRecord(record, userId, subtle, key);
+      if (!decrypted) {
+        records.delete(userId);
+        keys.delete(userId);
+        return { state: 'missing' };
+      }
+      if (nowMs >= decrypted.expiresAt) {
+        records.delete(userId);
+        keys.delete(userId);
+        return { state: 'expired', factorId: decrypted.factorId };
+      }
+      return { state: 'valid', entry: decrypted };
+    },
+    async clear(userId) {
+      if (userId) {
+        records.delete(userId);
+        keys.delete(userId);
+      } else {
+        records.clear();
+        keys.clear();
+      }
+    },
+    dumpCiphertextRecords() {
+      return Array.from(records.values()).map((r) => ({
+        user_id: r.user_id,
+        factor_id: r.factor_id,
+        ciphertextHex: r.ciphertext.map((b) => b.toString(16).padStart(2, '0')).join(''),
+        expires_at: r.expires_at,
+      }));
+    },
+    rekeyRecordForTamperTest(fromUserId: string, toUserId: string) {
+      const existing = records.get(fromUserId);
+      const existingKey = keys.get(fromUserId);
+      if (existing) {
+        records.set(toUserId, { ...existing, user_id: toUserId });
+      }
+      if (existingKey) {
+        keys.set(toUserId, existingKey);
+      }
+    },
+  };
 }

@@ -302,7 +302,7 @@ export const StocksPage: React.FC = () => {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Rechercher un produit ou ingrédient..."
-                    className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                   />
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -365,7 +365,7 @@ export const StocksPage: React.FC = () => {
                         onChange={(e) =>
                           setAdjustDirection(e.target.value as 'add' | 'remove' | 'loss')
                         }
-                        className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                        className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900"
                       >
                         <option value="add">Ajout inventaire (+)</option>
                         <option value="remove">Retrait inventaire (-)</option>
@@ -498,7 +498,7 @@ export const StocksPage: React.FC = () => {
                     value={poProductId}
                     onChange={(e) => handleSelectPoProduct(e.target.value)}
                     required
-                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900"
                   >
                     <option value="">-- Choisir un produit --</option>
                     {activeProducts.map((p) => (
@@ -517,7 +517,7 @@ export const StocksPage: React.FC = () => {
                   <select
                     value={poSupplierId}
                     onChange={(e) => setPoSupplierId(e.target.value)}
-                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900"
                   >
                     <option value="">Fournisseur direct / Marché</option>
                     {(snapshot?.suppliers ?? []).map((s) => (

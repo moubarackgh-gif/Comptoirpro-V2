@@ -1,11 +1,14 @@
 import { normalizeAppError } from '../lib/errors';
 import { getSupabaseClient } from '../lib/supabase';
 import {
+  clearEncryptedPendingTotp,
   clearTenantCacheOnLogout,
+  defaultPendingTotpVault,
   detectDeviceLabel,
   getOrCreateDeviceId,
   loadCachedContext,
   saveCachedContext,
+  type PendingTotpVaultLike,
 } from '../offline/db';
 import type { AuthContextPayload, BusinessModule, CountryCode } from '../types/domain';
 import { resetWorkspaceRuntimeCaches } from './commercialStore';
@@ -134,6 +137,7 @@ export async function signOutAndPurge(): Promise<void> {
   if (supabase) {
     await supabase.auth.signOut();
   }
+  await clearPendingTotpEnrollmentEverywhere();
   resetWorkspaceRuntimeCaches();
   await clearTenantCacheOnLogout();
 }
@@ -195,6 +199,8 @@ export async function verifyCurrentDeviceSession(): Promise<{
 }
 
 export const SUPER_ADMIN_TOTP_FRIENDLY_NAME = 'COMPTOIRPRO Super Admin';
+export const SUPER_ADMIN_TOTP_TTL_MS = 10 * 60 * 1000;
+export const SUPER_ADMIN_TOTP_STORAGE_PREFIX = 'comptoirpro_superadmin_mfa_pending:';
 
 export interface MfaFactorLike {
   id: string;
@@ -202,6 +208,23 @@ export interface MfaFactorLike {
   status?: string;
   friendly_name?: string;
   friendlyName?: string;
+}
+
+export interface SessionStorageLike {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+  removeItem: (key: string) => void;
+  length?: number;
+  key?: (index: number) => string | null;
+}
+
+export interface PendingTotpEnrollment {
+  userId: string;
+  factorId: string;
+  qrCode: string;
+  secret: string;
+  createdAt: number;
+  expiresAt: number;
 }
 
 export interface MfaClientLike {
@@ -255,6 +278,7 @@ export type SuperAdminTotpSetupResult =
       factorId: string | null;
       qrCode: null;
       secret: null;
+      expiresAt: null;
       removedFactorIds: string[];
     }
   | {
@@ -262,18 +286,174 @@ export type SuperAdminTotpSetupResult =
       factorId: string;
       qrCode: null;
       secret: null;
+      expiresAt: null;
       removedFactorIds: string[];
     }
   | {
-      status: 'enrolled';
+      status: 'enrolled' | 'restored';
       factorId: string;
       qrCode: string;
       secret: string;
+      expiresAt: number;
+      removedFactorIds: string[];
+    }
+  | {
+      status: 'expired' | 'missing_local_secret';
+      factorId: string;
+      qrCode: null;
+      secret: null;
+      expiresAt: null;
       removedFactorIds: string[];
     };
 
 function resolveMfaClient(clientOverride?: MfaClientLike): MfaClientLike {
   return clientOverride ?? (assertClient() as unknown as MfaClientLike);
+}
+
+function resolveSessionStorage(storageOverride?: SessionStorageLike | null): SessionStorageLike | null {
+  if (storageOverride !== undefined) return storageOverride;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      return window.sessionStorage;
+    }
+    if (typeof globalThis !== 'undefined' && 'sessionStorage' in globalThis) {
+      return (globalThis as { sessionStorage?: SessionStorageLike }).sessionStorage ?? null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function getPendingStorageKey(userId: string): string {
+  return `${SUPER_ADMIN_TOTP_STORAGE_PREFIX}${userId}`;
+}
+
+function resolvePendingVault(
+  vaultOverride?: PendingTotpVaultLike | null
+): PendingTotpVaultLike | null {
+  if (vaultOverride === null) return null;
+  return vaultOverride ?? defaultPendingTotpVault;
+}
+
+export function clearPendingTotpEnrollment(
+  userId?: string,
+  storageOverride?: SessionStorageLike | null,
+  vaultOverride?: PendingTotpVaultLike | null
+): void {
+  const storage = resolveSessionStorage(storageOverride);
+  if (storage) {
+    try {
+      if (userId) {
+        storage.removeItem(getPendingStorageKey(userId));
+      } else if (typeof storage.length === 'number' && typeof storage.key === 'function') {
+        const keysToDelete: string[] = [];
+        for (let i = 0; i < storage.length; i += 1) {
+          const key = storage.key(i);
+          if (key && key.startsWith(SUPER_ADMIN_TOTP_STORAGE_PREFIX)) {
+            keysToDelete.push(key);
+          }
+        }
+        for (const key of keysToDelete) {
+          storage.removeItem(key);
+        }
+      }
+    } catch {
+      // Ignore storage access errors in restricted webviews
+    }
+  }
+  const vault = resolvePendingVault(vaultOverride);
+  if (vault) {
+    void vault.clear(userId);
+  } else if (vaultOverride === undefined) {
+    void clearEncryptedPendingTotp(userId);
+  }
+}
+
+export async function clearPendingTotpEnrollmentEverywhere(
+  userId?: string,
+  storageOverride?: SessionStorageLike | null,
+  vaultOverride?: PendingTotpVaultLike | null
+): Promise<void> {
+  clearPendingTotpEnrollment(userId, storageOverride, null);
+  const vault = resolvePendingVault(vaultOverride);
+  if (vault) {
+    await vault.clear(userId);
+  }
+}
+
+function savePendingTotpEnrollmentToSession(
+  entry: PendingTotpEnrollment,
+  storageOverride?: SessionStorageLike | null
+): void {
+  const storage = resolveSessionStorage(storageOverride);
+  if (!storage) return;
+  try {
+    storage.setItem(getPendingStorageKey(entry.userId), JSON.stringify(entry));
+  } catch {
+    // Ignore quota/security storage errors gracefully
+  }
+}
+
+async function savePendingTotpEnrollmentEverywhere(
+  entry: PendingTotpEnrollment,
+  storageOverride?: SessionStorageLike | null,
+  vaultOverride?: PendingTotpVaultLike | null
+): Promise<void> {
+  savePendingTotpEnrollmentToSession(entry, storageOverride);
+  const vault = resolvePendingVault(vaultOverride);
+  if (vault) {
+    await vault.save(entry);
+  }
+}
+
+export function readPendingTotpEnrollment(
+  userId: string,
+  storageOverride?: SessionStorageLike | null,
+  nowMs = Date.now()
+):
+  | { state: 'missing' }
+  | { state: 'expired'; factorId: string }
+  | { state: 'valid'; entry: PendingTotpEnrollment } {
+  const storage = resolveSessionStorage(storageOverride);
+  if (!storage || !userId) return { state: 'missing' };
+
+  try {
+    const raw = storage.getItem(getPendingStorageKey(userId));
+    if (!raw) return { state: 'missing' };
+
+    const parsed = JSON.parse(raw) as Partial<PendingTotpEnrollment> | null;
+    if (
+      !parsed ||
+      parsed.userId !== userId ||
+      typeof parsed.factorId !== 'string' ||
+      !parsed.factorId ||
+      typeof parsed.qrCode !== 'string' ||
+      !parsed.qrCode ||
+      typeof parsed.secret !== 'string' ||
+      !parsed.secret ||
+      typeof parsed.expiresAt !== 'number' ||
+      !Number.isFinite(parsed.expiresAt) ||
+      typeof parsed.createdAt !== 'number' ||
+      !Number.isFinite(parsed.createdAt)
+    ) {
+      storage.removeItem(getPendingStorageKey(userId));
+      return { state: 'missing' };
+    }
+
+    if (nowMs >= parsed.expiresAt) {
+      storage.removeItem(getPendingStorageKey(userId));
+      return { state: 'expired', factorId: parsed.factorId };
+    }
+
+    return {
+      state: 'valid',
+      entry: parsed as PendingTotpEnrollment,
+    };
+  } catch {
+    storage.removeItem(getPendingStorageKey(userId));
+    return { state: 'missing' };
+  }
 }
 
 function getFactorFriendlyName(factor: MfaFactorLike): string {
@@ -335,8 +515,8 @@ function dedupeFactors(
 async function assertAuthenticatedUserScope(
   client: MfaClientLike,
   expectedUserId?: string
-): Promise<void> {
-  if (!client.auth.getUser) return;
+): Promise<string | null> {
+  if (!client.auth.getUser) return expectedUserId ?? null;
   const { data, error } = await client.auth.getUser();
   if (error || !data?.user) {
     throw buildExplicitMfaError(
@@ -349,6 +529,7 @@ async function assertAuthenticatedUserScope(
       'Incohérence de session détectée : la configuration MFA a été bloquée par sécurité.'
     );
   }
+  return data.user.id;
 }
 
 export async function getMfaStatus(clientOverride?: MfaClientLike) {
@@ -398,7 +579,7 @@ export async function cleanupUnverifiedSuperAdminTotpFactors(
   if (listError) {
     throw buildExplicitMfaError(
       listError,
-      'Impossible de vérifier les configurations TOTP existantes avant enrôlement'
+      'Impossible de vérifier les configurations TOTP existantes avant reprise'
     );
   }
 
@@ -434,20 +615,40 @@ export async function cleanupUnverifiedSuperAdminTotpFactors(
 export async function enrollSuperAdminTotp(
   friendlyName = SUPER_ADMIN_TOTP_FRIENDLY_NAME,
   clientOverride?: MfaClientLike,
-  expectedUserId?: string
+  expectedUserId?: string,
+  storageOverride?: SessionStorageLike | null,
+  nowMs = Date.now(),
+  vaultOverride?: PendingTotpVaultLike | null
 ) {
   const client = resolveMfaClient(clientOverride);
+  const activeUserId = await assertAuthenticatedUserScope(client, expectedUserId);
 
-  // 1. Toujours lister et nettoyer les facteurs incomplets avant tout nouvel enrôlement
-  const { verifiedFactor, removedFactorIds } = await cleanupUnverifiedSuperAdminTotpFactors(
-    expectedUserId,
-    client
-  );
+  const { data: factorsData, error: listError } = await client.auth.mfa.listFactors();
+  if (listError) {
+    throw buildExplicitMfaError(
+      listError,
+      'Impossible de vérifier les facteurs TOTP avant enrôlement'
+    );
+  }
 
-  // 2. Ne jamais écraser ou dupliquer un facteur déjà vérifié
+  const allFactors = dedupeFactors(factorsData);
+  const verifiedFactor =
+    allFactors.find((f) => f.factor_type === 'totp' && f.status === 'verified') ?? null;
   if (verifiedFactor) {
     throw new Error(
       'Un facteur TOTP vérifié est déjà actif sur votre compte Super Admin. Utilisez votre code à 6 chiffres.'
+    );
+  }
+
+  const existingUnverified = allFactors.find(
+    (f) =>
+      f.factor_type === 'totp' &&
+      f.status === 'unverified' &&
+      getFactorFriendlyName(f) === friendlyName
+  );
+  if (existingUnverified) {
+    throw new Error(
+      'Une configuration TOTP non validée existe déjà. Utilisez la reprise explicite pour renouveler la clé.'
     );
   }
 
@@ -470,6 +671,22 @@ export async function enrollSuperAdminTotp(
     );
   }
 
+  const expiresAt = nowMs + SUPER_ADMIN_TOTP_TTL_MS;
+  if (activeUserId) {
+    await savePendingTotpEnrollmentEverywhere(
+      {
+        userId: activeUserId,
+        factorId: data.id,
+        qrCode,
+        secret,
+        createdAt: nowMs,
+        expiresAt,
+      },
+      storageOverride,
+      vaultOverride
+    );
+  }
+
   return {
     ...data,
     totp: {
@@ -477,16 +694,26 @@ export async function enrollSuperAdminTotp(
       qr_code: qrCode,
       secret,
     },
-    removedFactorIds,
+    expiresAt,
+    removedFactorIds: [] as string[],
   };
 }
 
+/**
+ * Initialise ou restaure la configuration TOTP du Super Admin :
+ * - Ne supprime JAMAIS automatiquement un facteur non vérifié au simple montage/remontage.
+ * - Restaure exactement le même QR code, secret et factorId depuis sessionStorage ou le coffre chiffré IndexedDB pendant 10 min (même après fermeture complète de l'APK/TWA).
+ * - Si les 10 minutes ont expiré ou si aucune trace locale valide n'existe, demande une reprise explicite.
+ */
 export async function prepareSuperAdminTotpSetup(
   expectedUserId?: string,
-  clientOverride?: MfaClientLike
+  clientOverride?: MfaClientLike,
+  storageOverride?: SessionStorageLike | null,
+  nowMs = Date.now(),
+  vaultOverride?: PendingTotpVaultLike | null
 ): Promise<SuperAdminTotpSetupResult> {
   const client = resolveMfaClient(clientOverride);
-  await assertAuthenticatedUserScope(client, expectedUserId);
+  const activeUserId = await assertAuthenticatedUserScope(client, expectedUserId);
 
   const { data: aalData, error: aalError } =
     await client.auth.mfa.getAuthenticatorAssuranceLevel();
@@ -510,31 +737,122 @@ export async function prepareSuperAdminTotpSetup(
     allFactors.find((f) => f.factor_type === 'totp' && f.status === 'verified') ?? null;
 
   if (aalData?.currentLevel === 'aal2') {
+    if (activeUserId) {
+      await clearPendingTotpEnrollmentEverywhere(activeUserId, storageOverride, vaultOverride);
+    }
     return {
       status: 'already_aal2',
       factorId: verifiedFactor?.id ?? null,
       qrCode: null,
       secret: null,
+      expiresAt: null,
       removedFactorIds: [],
     };
   }
 
   // Facteur déjà vérifié : ne jamais le supprimer ni en créer un autre
   if (verifiedFactor) {
+    if (activeUserId) {
+      await clearPendingTotpEnrollmentEverywhere(activeUserId, storageOverride, vaultOverride);
+    }
     return {
       status: 'challenge_required',
       factorId: verifiedFactor.id,
       qrCode: null,
       secret: null,
+      expiresAt: null,
       removedFactorIds: [],
     };
   }
 
-  // Aucun facteur vérifié : nettoyer d'éventuels facteurs incomplets puis enrôler un nouveau facteur TOTP
+  // Facteur non vérifié déjà présent côté Supabase : ne jamais le supprimer silencieusement au montage
+  const existingUnverified =
+    allFactors.find(
+      (f) =>
+        f.factor_type === 'totp' &&
+        f.status === 'unverified' &&
+        getFactorFriendlyName(f) === SUPER_ADMIN_TOTP_FRIENDLY_NAME
+    ) ?? null;
+
+  if (existingUnverified) {
+    if (activeUserId) {
+      const cached = readPendingTotpEnrollment(activeUserId, storageOverride, nowMs);
+      if (cached.state === 'valid' && cached.entry.factorId === existingUnverified.id) {
+        return {
+          status: 'restored',
+          factorId: cached.entry.factorId,
+          qrCode: cached.entry.qrCode,
+          secret: cached.entry.secret,
+          expiresAt: cached.entry.expiresAt,
+          removedFactorIds: [],
+        };
+      }
+
+      if (cached.state === 'expired') {
+        await clearPendingTotpEnrollmentEverywhere(activeUserId, storageOverride, vaultOverride);
+        return {
+          status: 'expired',
+          factorId: existingUnverified.id,
+          qrCode: null,
+          secret: null,
+          expiresAt: null,
+          removedFactorIds: [],
+        };
+      }
+
+      // Repli coffre chiffré IndexedDB (ex: fermeture complète puis réouverture de l'APK/TWA)
+      const vault = resolvePendingVault(vaultOverride);
+      if (vault) {
+        const vaultCached = await vault.load(activeUserId, nowMs);
+        if (vaultCached.state === 'valid' && vaultCached.entry.factorId === existingUnverified.id) {
+          savePendingTotpEnrollmentToSession(vaultCached.entry, storageOverride);
+          return {
+            status: 'restored',
+            factorId: vaultCached.entry.factorId,
+            qrCode: vaultCached.entry.qrCode,
+            secret: vaultCached.entry.secret,
+            expiresAt: vaultCached.entry.expiresAt,
+            removedFactorIds: [],
+          };
+        }
+        await clearPendingTotpEnrollmentEverywhere(activeUserId, storageOverride, vaultOverride);
+        if (vaultCached.state === 'expired') {
+          return {
+            status: 'expired',
+            factorId: existingUnverified.id,
+            qrCode: null,
+            secret: null,
+            expiresAt: null,
+            removedFactorIds: [],
+          };
+        }
+      } else {
+        clearPendingTotpEnrollment(activeUserId, storageOverride, vaultOverride);
+      }
+    }
+
+    return {
+      status: 'missing_local_secret',
+      factorId: existingUnverified.id,
+      qrCode: null,
+      secret: null,
+      expiresAt: null,
+      removedFactorIds: [],
+    };
+  }
+
+  // Aucun facteur existant côté serveur : effacer d'éventuelles traces orphelines et enrôler un seul facteur
+  if (activeUserId) {
+    await clearPendingTotpEnrollmentEverywhere(activeUserId, storageOverride, vaultOverride);
+  }
+
   const enrolled = await enrollSuperAdminTotp(
     SUPER_ADMIN_TOTP_FRIENDLY_NAME,
     client,
-    expectedUserId
+    activeUserId ?? expectedUserId,
+    storageOverride,
+    nowMs,
+    vaultOverride
   );
 
   return {
@@ -542,20 +860,77 @@ export async function prepareSuperAdminTotpSetup(
     factorId: enrolled.id,
     qrCode: enrolled.totp.qr_code,
     secret: enrolled.totp.secret,
-    removedFactorIds: enrolled.removedFactorIds,
+    expiresAt: enrolled.expiresAt,
+    removedFactorIds: [],
+  };
+}
+
+/**
+ * Reprise explicite demandée par le Super Admin (bouton dédié ou après expiration 10 min) :
+ * nettoie uniquement le facteur unverified 'COMPTOIRPRO Super Admin' puis génère une nouvelle clé.
+ */
+export async function restartSuperAdminTotpEnrollment(
+  expectedUserId?: string,
+  clientOverride?: MfaClientLike,
+  storageOverride?: SessionStorageLike | null,
+  nowMs = Date.now(),
+  vaultOverride?: PendingTotpVaultLike | null
+): Promise<SuperAdminTotpSetupResult> {
+  const client = resolveMfaClient(clientOverride);
+  const activeUserId = await assertAuthenticatedUserScope(client, expectedUserId);
+
+  if (activeUserId) {
+    await clearPendingTotpEnrollmentEverywhere(activeUserId, storageOverride, vaultOverride);
+  }
+
+  const { verifiedFactor, removedFactorIds } = await cleanupUnverifiedSuperAdminTotpFactors(
+    activeUserId ?? expectedUserId,
+    client
+  );
+
+  if (verifiedFactor) {
+    return {
+      status: 'challenge_required',
+      factorId: verifiedFactor.id,
+      qrCode: null,
+      secret: null,
+      expiresAt: null,
+      removedFactorIds,
+    };
+  }
+
+  const enrolled = await enrollSuperAdminTotp(
+    SUPER_ADMIN_TOTP_FRIENDLY_NAME,
+    client,
+    activeUserId ?? expectedUserId,
+    storageOverride,
+    nowMs,
+    vaultOverride
+  );
+
+  return {
+    status: 'enrolled',
+    factorId: enrolled.id,
+    qrCode: enrolled.totp.qr_code,
+    secret: enrolled.totp.secret,
+    expiresAt: enrolled.expiresAt,
+    removedFactorIds,
   };
 }
 
 export async function verifyTotpChallenge(
   factorId: string,
   code: string,
-  clientOverride?: MfaClientLike
+  clientOverride?: MfaClientLike,
+  storageOverride?: SessionStorageLike | null,
+  userId?: string,
+  vaultOverride?: PendingTotpVaultLike | null
 ) {
   const client = resolveMfaClient(clientOverride);
   const trimmedCode = code.trim();
 
   if (!factorId) {
-    throw new Error('Aucun facteur TOTP actif à valider. Rechargez l’initialisation TOTP.');
+    throw new Error('Aucun facteur TOTP actif à valider. Demandez une configuration TOTP.');
   }
   if (!/^\d{6}$/.test(trimmedCode)) {
     throw new Error('Veuillez saisir un code TOTP valide à 6 chiffres.');
@@ -565,6 +940,10 @@ export async function verifyTotpChallenge(
     factorId,
   });
   if (challengeErr || !challengeData?.id) {
+    const rawChallenge = extractRawErrorMessage(challengeErr).toLowerCase();
+    if (rawChallenge.includes('not found')) {
+      await clearPendingTotpEnrollmentEverywhere(userId, storageOverride, vaultOverride);
+    }
     throw buildExplicitMfaError(
       challengeErr,
       'Impossible d’ouvrir le challenge de vérification TOTP'
@@ -578,6 +957,12 @@ export async function verifyTotpChallenge(
   });
   if (verifyErr) {
     const raw = extractRawErrorMessage(verifyErr).toLowerCase();
+    if (raw.includes('not found')) {
+      await clearPendingTotpEnrollmentEverywhere(userId, storageOverride, vaultOverride);
+      throw new Error(
+        'Le facteur TOTP associé n’existe plus. Veuillez recommencer explicitement la configuration.'
+      );
+    }
     if (
       raw.includes('invalid') ||
       raw.includes('expired') ||
@@ -607,6 +992,13 @@ export async function verifyTotpChallenge(
       'La validation du code n’a pas élevé la session au niveau de sécurité requis (aal2).'
     );
   }
+
+  // Suppression immédiate des données temporaires après validation réussie et confirmation aal2
+  await clearPendingTotpEnrollmentEverywhere(
+    userId ?? verifyData?.user?.id,
+    storageOverride,
+    vaultOverride
+  );
 
   return {
     ...(verifyData ?? {}),

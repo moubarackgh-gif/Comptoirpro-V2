@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import { Minus, Plus, UtensilsCrossed } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { InputField } from '../../components/ui/InputField';
@@ -13,6 +14,7 @@ import {
   ALLOWED_ORDER_TRANSITIONS,
   ORDER_STATUS_LABELS,
 } from '../../domain/businessEngines';
+import { useAndroidBackClose } from '../../hooks/useAndroidBackClose';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { AppShellLayout } from '../../layouts/AppShellLayout';
 import { hasPermission, isModuleEnabled } from '../../security/permissions';
@@ -68,6 +70,10 @@ export const RestaurantModuleShell: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [actionOk, setActionOk] = useState<string | null>(null);
+
+  useAndroidBackClose(Boolean(payTarget), () => {
+    if (!busy) setPayTarget(null);
+  });
 
   const canManage = profile?.role === UserRole.PATRON || profile?.role === UserRole.RESPONSABLE;
   const canOpenCash = hasPermission(profile, permissions, 'cash.open_close');
@@ -236,15 +242,7 @@ export const RestaurantModuleShell: React.FC = () => {
   };
 
   if (!enabled) {
-    return (
-      <AppShellLayout pageTitle="Restauration">
-        <FeedbackBanner
-          tone="warning"
-          title="Module Restauration non activé"
-          message="Ce module n’est pas encore activé pour votre établissement."
-        />
-      </AppShellLayout>
-    );
+    return <Navigate to="/app" replace />;
   }
 
   return (
@@ -294,7 +292,7 @@ export const RestaurantModuleShell: React.FC = () => {
                 type="number"
                 value={openingFloat}
                 onChange={(e) => setOpeningFloat(e.target.value)}
-                className="w-36 min-h-[44px] rounded-xl border border-amber-300 bg-white px-3 font-mono text-sm"
+                className="w-36 min-h-[44px] rounded-xl border border-amber-300 bg-white px-3 font-mono text-base"
               />
               <Button
                 onClick={() =>
@@ -355,7 +353,7 @@ export const RestaurantModuleShell: React.FC = () => {
                 <select
                   value={selectedTableId}
                   onChange={(e) => setSelectedTableId(e.target.value)}
-                  className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                  className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base"
                 >
                   <option value="">-- Choisir une table --</option>
                   {(snapshot?.restaurantTables ?? []).map((tbl) => (
@@ -670,10 +668,13 @@ export const RestaurantModuleShell: React.FC = () => {
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setPayTarget(null);
+          }}
         >
           <form
             onSubmit={(e) => void handlePayOrder(e)}
-            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white p-6 space-y-4"
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white p-6 mobile-sheet-safe space-y-4 max-h-[90dvh] overflow-y-auto"
           >
             <h3 className="font-display text-lg font-bold text-slate-900">
               Règlement {payTarget.order_number}
@@ -708,7 +709,7 @@ export const RestaurantModuleShell: React.FC = () => {
               <select
                 value={payCustomerId}
                 onChange={(e) => setPayCustomerId(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm"
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-base"
                 required
               >
                 <option value="">-- Client Ardoise --</option>

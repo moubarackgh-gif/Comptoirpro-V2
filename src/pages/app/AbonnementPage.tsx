@@ -375,7 +375,7 @@ export const AbonnementPage: React.FC = () => {
                   <select
                     value={countryCode}
                     onChange={(e) => handleCountryChange(e.target.value)}
-                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900"
                   >
                     <option value="BJ">Bénin (+229)</option>
                     <option value="CI">Côte d’Ivoire (+225)</option>
@@ -392,7 +392,7 @@ export const AbonnementPage: React.FC = () => {
                   <select
                     value={networkCode}
                     onChange={(e) => setNetworkCode(e.target.value)}
-                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900"
                   >
                     {availableNetworks.map((net) => (
                       <option key={net.code} value={net.code}>

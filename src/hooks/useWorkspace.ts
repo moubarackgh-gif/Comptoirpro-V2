@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { loadWorkspaceSnapshot, type WorkspaceSnapshot } from '../services/commercialStore';
 
@@ -12,6 +12,16 @@ export function useWorkspace() {
     () => modules.filter((m) => m.is_enabled).map((m) => m.module),
     [modules]
   );
+
+  const orgModulesSignature = useMemo(
+    () =>
+      `${organization?.id ?? ''}:${organization?.status ?? ''}:${enabledModules
+        .slice()
+        .sort()
+        .join(',')}`,
+    [organization?.id, organization?.status, enabledModules]
+  );
+  const prevSignatureRef = useRef<string>('');
 
   const reload = useCallback(
     async (forceRefresh = true) => {
@@ -40,10 +50,13 @@ export function useWorkspace() {
   );
 
   useEffect(() => {
-    // Au montage/changement d'écran, réutilise le cache warm TTL (20s) si disponible
-    // pour éviter les requêtes Supabase redondantes entre onglets.
-    void reload(false);
-  }, [reload]);
+    // Au montage/changement d'écran, réutilise le cache warm TTL (20s) sauf si
+    // la liste des modules actifs ou le statut de l'entreprise vient de changer.
+    const modulesOrStatusChanged =
+      Boolean(prevSignatureRef.current) && prevSignatureRef.current !== orgModulesSignature;
+    prevSignatureRef.current = orgModulesSignature;
+    void reload(modulesOrStatusChanged);
+  }, [reload, orgModulesSignature]);
 
   return {
     snapshot,

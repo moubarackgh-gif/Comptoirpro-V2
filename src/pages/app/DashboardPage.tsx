@@ -574,7 +574,7 @@ export const DashboardPage: React.FC = () => {
                             setFloatInputs((prev) => ({ ...prev, [module]: e.target.value }))
                           }
                           placeholder="Fond initial FCFA"
-                          className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm tabular-nums"
+                          className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-base tabular-nums"
                         />
                         <Button
                           fullWidth
@@ -686,7 +686,7 @@ export const DashboardPage: React.FC = () => {
                       setPreset('custom');
                       setDateStart(e.target.value);
                     }}
-                    className="bg-transparent font-mono text-sm text-slate-900 focus:outline-none min-w-0"
+                    className="bg-transparent font-mono text-base text-slate-900 focus:outline-none min-w-0"
                   />
                 </label>
                 <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 min-h-[44px] text-xs text-slate-600">
@@ -698,7 +698,7 @@ export const DashboardPage: React.FC = () => {
                       setPreset('custom');
                       setDateEnd(e.target.value);
                     }}
-                    className="bg-transparent font-mono text-sm text-slate-900 focus:outline-none min-w-0"
+                    className="bg-transparent font-mono text-base text-slate-900 focus:outline-none min-w-0"
                   />
                 </label>
               </div>
@@ -1038,7 +1038,7 @@ export const DashboardPage: React.FC = () => {
                       <select
                         value={expModule}
                         onChange={(e) => setExpModule(e.target.value as BusinessModule)}
-                        className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                        className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900"
                       >
                         {activeModules.map((m) => (
                           <option key={m} value={m}>
@@ -1054,7 +1054,7 @@ export const DashboardPage: React.FC = () => {
                       <select
                         value={expCategory}
                         onChange={(e) => setExpCategory(e.target.value)}
-                        className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                        className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900"
                       >
                         <option value="Glace / Gaz">Glace / Gaz</option>
                         <option value="Électricité / Eau">Électricité / Eau</option>
@@ -1090,7 +1090,7 @@ export const DashboardPage: React.FC = () => {
                       <select
                         value={expPayment}
                         onChange={(e) => setExpPayment(e.target.value as PaymentMethod)}
-                        className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                        className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900"
                       >
                         <option value="especes">Espèces (déduit caisse ouverte)</option>
                         <option value="mobile_money">Mobile Money</option>

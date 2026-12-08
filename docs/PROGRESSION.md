@@ -74,11 +74,32 @@
 21. **Documentation Phase 8 :**
     - Rédaction de `docs/AUDIT_MIGRATIONS_SUPABASE.md`, `docs/CONFIGURATION_SUPABASE_FREE.md` et `docs/VERIFICATION_SECURITE_SUPABASE.md`.
 
+### Finalisation Générale Avant Déploiement (PWA / APK Android TWA, MFA & Navigation Dynamique)
+22. **Persistance MFA TOTP Super Admin (`src/offline/db.ts`, `src/services/authService.ts`, `src/pages/auth/SuperAdminMfaPage.tsx`, `src/pages/auth/PendingValidationPage.tsx`) :**
+    - Stockage double couche `sessionStorage` + coffre IndexedDB chiffré WebCrypto AES-GCM 256 bits (clé non extractable + AAD `comptoirpro-mfa:${userId}`, TTL strict 10 minutes), survivant au changement d'application (Google Authenticator / Aegis), à l'actualisation et à la fermeture/réouverture complète de l'APK Android sans régénérer le QR/secret ; purge immédiate à la validation `aal2` et à la déconnexion.
+23. **Expérience native APK Android (`index.html`, `src/index.css`, `src/hooks/useAndroidBackClose.ts`, écrans et modales) :**
+    - Verrouillage viewport (`maximum-scale=1.0`, `user-scalable=no`, `viewport-fit=cover`, `interactive-widget=resizes-content`), `100dvh` / `min-h-dvh`, `overscroll-behavior-y: contain`, `overflow-x: clip`, `touch-action: manipulation`, champs mobiles `>= 16px` (`text-base`) pour supprimer l'auto-zoom, marges `env(safe-area-inset-top/bottom)` sur en-têtes/barre basse/modales/splash, masquage de la barre basse à l'ouverture du clavier, et fermeture des tiroirs/modales par le bouton Retour Android (`popstate`).
+24. **Navigation dynamique & propagation immédiate (`src/security/navigation.ts`, `src/layouts/AppShellLayout.tsx`, `src/components/auth/RouteGuards.tsx`, `src/contexts/AuthContext.tsx`, `src/hooks/useWorkspace.ts`, `src/App.tsx`) :**
+    - Onglets du bas proportionnels (`flex-1`, 1 à 5 onglets selon rôle et modules actifs, sans troncature `.slice(0, 4)` ni cases vides `grid-cols-4`, libellé `Poste` vs `Finances`), garde `ModuleRoute` redirigeant vers `/app` si un module est désactivé, `refreshContext(true)`, invalidation de cache lors d'un changement de modules/statut et revalidation silencieuse au retour au premier plan/reconnexion.
+25. **Synchronisation documentation & tests (`docs/GUIDES_TELEPHONE.md`, `src/security/__tests__/superAdminMfa.test.ts`, `src/security/__tests__/navigationAndPwa.test.ts`) :**
+    - Mise à jour de l'ordre des 9 migrations SQL dans le guide téléphone et ajout des suites de non-régression MFA + navigation multi-modules + hygiène Android APK.
+
+### Préparation Technique Migration Netlify → Cloudflare Pages
+26. **Configuration statique & routage SPA Cloudflare Pages (`public/_headers`, `public/_redirects`, `public/icons/404.html`, `public/.well-known/404.html`, `vite.config.ts`) :**
+    - Ajout de `public/_headers` (en-têtes de sécurité, cache immuable 1 an `/assets/*` et `/workbox-*.js`, `no-cache` sur les routes HTML, `/index.html` et `/sw.js`, MIME `assetlinks.json` et `manifest.webmanifest`) sans syntaxe incompatible Netlify.
+    - Suppression des règles à boucle infinie dans `public/_redirects` pour activer le fallback SPA natif Cloudflare Pages (absence stricte de `404.html` à la racine de `dist/`) tout en préservant `netlify.toml`.
+    - Émission de fichiers `404.html` uniquement dans les sous-répertoires statiques (`/assets/`, `/icons/`, `/src/assets/`, `/.well-known/`) et exclusion Workbox `globIgnores: ['**/404.html']` afin que les ressources manquantes retournent une vraie erreur 404.
+    - Rédaction de `docs/MIGRATION_CLOUDFLARE_PAGES.md` et ajout de `src/security/__tests__/cloudflareMigration.test.ts`.
+27. **Audit complémentaire pré-migration & simulation locale Wrangler Pages :**
+    - Verrouillage Node.js exact à `22.23.5` LTS (`.node-version` + `package.json` `engines.node >=22.12.0 <23` pour Vite 8).
+    - Correction de `public/_headers` suite au test Wrangler réel : suppression de `immutable` sur `/icons/*` (non fingerprintés) et ajout de `Cache-Control: no-cache, no-store, must-revalidate` sur l'ensemble des routes HTML SPA (`/connexion`, `/inscription`, `/app/*`, `/super-admin/*`, etc.).
+    - Simulation réelle `wrangler pages dev dist` (Wrangler installé isolément hors `package.json`) validant statuts HTTP, MIME et en-têtes sur toutes les routes SPA, `assetlinks.json`, `/sw.js`, `/manifest.webmanifest` et 404 d'assets manquants, plus durcissement de la documentation des Redirect URLs Supabase sans joker large.
+
 ---
 
 ## 3. Tests exécutés (localement)
 
-- `npx tsx --test src/security/__tests__/security.test.ts src/security/__tests__/phase7_platform.test.ts src/security/__tests__/phase8_audit.test.ts src/domain/__tests__/commercial.test.ts src/offline/__tests__/offlineSync.test.ts`
+- `npx tsx --test src/offline/__tests__/offlineSync.test.ts src/domain/__tests__/commercial.test.ts src/security/__tests__/*.test.ts` (tous les tests de sécurité, domaine, synchronisation, MFA, navigation PWA et migration Cloudflare Pages réussis).
 - `compile_applet` (TypeScript + build production Vite + Workbox PWA).
 - `lint_applet` (`tsc --noEmit`).
 
@@ -86,9 +107,9 @@
 
 ## 4. Configurations à effectuer ultérieurement par l’utilisateur
 
-Suivre dans l’ordre `docs/CONFIGURATION_SUPABASE_FREE.md`, `docs/GUIDES_TELEPHONE.md`, `docs/OPTIMISATION_NETLIFY_SUPABASE.md`, `docs/INTEGRATION_SASPAY_SANDBOX.md`, `docs/TESTS_MULTI_APPAREILS.md` et `docs/VALIDATION_TERRAIN.md` :
+Suivre dans l’ordre `docs/CONFIGURATION_SUPABASE_FREE.md`, `docs/MIGRATION_CLOUDFLARE_PAGES.md`, `docs/GUIDES_TELEPHONE.md`, `docs/INTEGRATION_SASPAY_SANDBOX.md`, `docs/TESTS_MULTI_APPAREILS.md` et `docs/VALIDATION_TERRAIN.md` :
 1. Créer le projet Supabase Free (région `eu-west-1` ou `eu-west-3`) et appliquer dans l’ordre exact les **9** migrations SQL (`001` à `009`) + exécuter `supabase/tests/rls_isolation_test.sql`.
 2. Initialiser l’unique Super Admin (`initialize_super_admin`) et activer le MFA TOTP.
 3. Déployer les **5** Edge Functions (`--no-verify-jwt` sur `saspay-webhook`) et configurer `SASPAY_ENV=sandbox` + variables officielles SasPay Sandbox côté serveur.
-4. Déployer sur Netlify Free avec `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY` uniquement (en désactivant les Deploy Previews superflus).
+4. Déployer sur **Cloudflare Pages** (`npm run build`, `dist`, `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY` uniquement) en conservant Netlify durant la coexistence, ajuster `Site URL` et `Redirect URLs` Supabase, puis renseigner l'empreinte SHA-256 réelle du `.keystore` existant dans `public/.well-known/assetlinks.json`.
 5. Réaliser les 8 tests multi-appareils Android sur comptes de test fictifs puis passer `SASPAY_ENV=production` après réception et validation des clés Production SasPay.

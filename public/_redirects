@@ -1,2 +1,17 @@
-/.well-known/*  /.well-known/:splat  200
-/*  /index.html  200
+# ============================================================================
+# COMPTOIRPRO V2 — ROUTAGE STATIQUE COMPATIBLE CLOUDFLARE PAGES & NETLIFY
+#
+# Sur Cloudflare Pages :
+# - Le fallback SPA vers /index.html (HTTP 200) est NATIF dès lors qu'aucun
+#   fichier 404.html n'existe à la racine de dist/.
+# - Les règles "/* /index.html 200" et "/.well-known/* /.well-known/:splat 200"
+#   provoquent sur Cloudflare Pages une erreur de boucle infinie ignorée ; elles
+#   sont donc volontairement absentes ici.
+# - Les sous-dossiers d'assets (/assets/, /icons/, /src/assets/, /.well-known/)
+#   disposent de leur propre 404.html afin que toute ressource statique manquante
+#   renvoie un véritable code HTTP 404.
+#
+# Sur Netlify (conservé sans suppression) :
+# - Les redirections SPA et /.well-known/* continuent d'être assurées par
+#   [[redirects]] dans netlify.toml.
+# ============================================================================

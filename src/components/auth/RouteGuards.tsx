@@ -1,8 +1,8 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import { hasPermission } from '../../security/permissions';
-import { OrgStatus, type PermissionKey, UserRole } from '../../types/domain';
+import { hasPermission, isModuleEnabled } from '../../security/permissions';
+import { BusinessModule, OrgStatus, type PermissionKey, UserRole } from '../../types/domain';
 import { LoadingState } from '../ui/StateViews';
 
 export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -11,7 +11,7 @@ export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ childr
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+      <div className="min-h-dvh flex items-center justify-center bg-slate-50">
         <LoadingState label="Vérification de votre session..." />
       </div>
     );
@@ -65,6 +65,19 @@ export const PermissionRoute: React.FC<{
   return <>{children}</>;
 };
 
+export const ModuleRoute: React.FC<{
+  module: BusinessModule;
+  children: React.ReactNode;
+}> = ({ module, children }) => {
+  const { organization, modules } = useAuth();
+
+  if (!isModuleEnabled(organization, modules, module)) {
+    return <Navigate to="/app" replace />;
+  }
+
+  return <>{children}</>;
+};
+
 export const SuperAdminMfaGuard: React.FC<{
   requireAal2?: boolean;
   children: React.ReactNode;
@@ -73,7 +86,7 @@ export const SuperAdminMfaGuard: React.FC<{
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+      <div className="min-h-dvh flex items-center justify-center bg-slate-50">
         <LoadingState label="Contrôle de sécurité Super Admin..." />
       </div>
     );

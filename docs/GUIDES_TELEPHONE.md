@@ -27,17 +27,20 @@ Ce document est écrit en **français simple**, étape par étape, pour que vous
    - **anon / public** → ce sera votre `VITE_SUPABASE_ANON_KEY`
    - *(Ne copiez jamais `service_role` dans le site web.)*
 
-### Étape 3 : Exécuter les 6 migrations SQL dans le bon ordre
+### Étape 3 : Exécuter les 9 migrations SQL dans le bon ordre
 1. Dans le menu gauche, ouvrez **SQL Editor → + New query**.
-2. Ouvrez successivement les **6 fichiers** ci-dessous (sur GitHub ou dans votre dossier), copiez **tout** le texte d’un fichier, collez-le dans la zone noire du **SQL Editor**, puis appuyez sur **Run** (bouton vert) **en attendant le message `Success` avant de passer au suivant** :
+2. Ouvrez successivement les **9 fichiers** ci-dessous (sur GitHub ou dans votre dossier), copiez **tout** le texte d’un fichier, collez-le dans la zone noire du **SQL Editor**, puis appuyez sur **Run** (bouton vert) **en attendant le message `Success` avant de passer au suivant** :
    1. `supabase/migrations/202612060001_initial_core_schema.sql`
    2. `supabase/migrations/202612060002_rls_and_security_functions.sql`
    3. `supabase/migrations/202612060003_commercial_modules_schema.sql`
    4. `supabase/migrations/202612060004_commercial_rls_and_atomic_rpcs.sql`
    5. `supabase/migrations/202612060005_sync_and_security_hardening.sql`
    6. `supabase/migrations/202612060006_archive_restore_rpc.sql`
+   7. `supabase/migrations/202612060007_retention_cleanup_and_relational_archives.sql`
+   8. `supabase/migrations/202612070008_perf_indexes_and_saspay_sandbox.sql`
+   9. `supabase/migrations/202612070009_security_hardening_and_batched_cleanup.sql`
 
-> **Erreur fréquente :** Lancer la migration `003` ou `004` avant la `001` provoque l’erreur `relation does not exist`. Recommencez simplement dans l’ordre `001 → 002 → 003 → 004 → 005 → 006`.
+> **Erreur fréquente :** Lancer une migration avant la précédente provoque une erreur de dépendance (`relation does not exist`). Exécutez-les strictement dans l’ordre `001 → 002 → 003 → 004 → 005 → 006 → 007 → 008 → 009`.
 
 ### Étape 4 : Vérifier les tables créées
 1. Ouvrez **Table Editor** dans le menu gauche.
