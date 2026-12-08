@@ -77,7 +77,7 @@ Deno.serve(async (req: Request) => {
 
     const signatureValid = await verifyHmacSha256(
       saspayConfig.webhookSecret,
-      rawBody,
+      `${timestampHeader}.${rawBody}`,
       signature
     );
     if (!signatureValid) {
@@ -92,17 +92,25 @@ Deno.serve(async (req: Request) => {
     }
 
     const payload = JSON.parse(rawBody) as Record<string, unknown>;
-    const eventType = String(payload?.event ?? payload?.type ?? 'unknown');
+    const eventType = String(payload?.event ?? 'unknown');
+    const headerEvent = req.headers.get('X-Webhook-Event');
+    if (headerEvent && headerEvent !== eventType) {
+      return new Response('Webhook event header mismatch', { status: 400 });
+    }
+    if (!['transaction.created', 'transaction.success', 'transaction.failed', 'transaction.cancelled', 'webhook.test'].includes(eventType)) {
+      await adminClient.from('saspay_webhook_events').insert({ environment: saspayConfig.environment, event_type: eventType, signature_valid: true, processing_status: 'ignored', payload_summary: { reason: 'unsupported_event' } });
+      return new Response(JSON.stringify({ received: true, ignored: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
     const nestedData = (payload?.data ?? {}) as Record<string, unknown>;
     const paymentId = String(nestedData?.id ?? nestedData?.payment_id ?? '');
 
-    if (eventType === 'webhook.test') {
+    if (eventType === 'webhook.test' || eventType === 'transaction.created') {
       await adminClient.from('saspay_webhook_events').insert({
         environment: saspayConfig.environment,
-        event_type: 'webhook.test',
+        event_type: eventType,
         signature_valid: true,
-        processing_status: 'received',
-        payload_summary: { event: eventType },
+        processing_status: 'ignored',
+        payload_summary: { event: eventType, reason: 'non_final_event' },
       });
       return new Response(JSON.stringify({ received: true, environment: saspayConfig.environment }), {
         status: 200,
@@ -124,8 +132,11 @@ Deno.serve(async (req: Request) => {
         processing_status: 'ignored',
         payload_summary: { payment_id: paymentId, reason: 'transaction_not_found' },
       });
-      return new Response(JSON.stringify({ received: true, matched: false }), {
-        status: 200,
+      // Tous les événements finaux doivent être rejoués si le paiement n'est
+      // pas encore rapproché localement : perdre un échec laisserait le checkout bloqué. 
+      const needsRetry = ['transaction.success', 'transaction.failed', 'transaction.cancelled'].includes(eventType);
+      return new Response(JSON.stringify({ received: true, matched: false, retry: needsRetry }), {
+        status: needsRetry ? 503 : 200,
         headers: { 'Content-Type': 'application/json' },
       });
     }
@@ -155,10 +166,9 @@ Deno.serve(async (req: Request) => {
     let processingStatus: 'received' | 'verified' | 'ignored' | 'rejected' | 'error' = 'received';
     let errorMessage: string | null = null;
 
-    if (eventType === 'transaction.success' || eventType === 'payment.succeeded') {
+    if (eventType === 'transaction.success') {
       if (saspayConfig.missingForVerify.length > 0) {
-        processingStatus = 'error';
-        errorMessage = `Re-vérification serveur requise mais incomplète : ${saspayConfig.missingForVerify.join(', ')}`;
+        return new Response(JSON.stringify({ error: 'Re-vérification serveur SasPay non configurée.' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
       } else {
         const verifyTemplate = saspayConfig.verifyPath.startsWith('/')
           ? saspayConfig.verifyPath
@@ -167,29 +177,44 @@ Deno.serve(async (req: Request) => {
           ? verifyTemplate.replace('{payment_id}', encodeURIComponent(paymentId))
           : `${verifyTemplate.replace(/\/+$/, '')}/${encodeURIComponent(paymentId)}`;
 
-        const verifyResp = await fetch(`${saspayConfig.apiBaseUrl}${resolvedVerifyPath}`, {
-          headers: { Authorization: `Bearer ${saspayConfig.secretKey}` },
-        });
-        const verifyJson = (await verifyResp.json().catch(() => ({}))) as Record<string, unknown>;
-        const verifyData = (verifyJson?.data ?? {}) as Record<string, unknown>;
-        const verifiedStatus = String(
-          verifyData?.status ?? verifyJson?.status ?? ''
-        ).toLowerCase();
+        let verifyResp: Response;
+        let verifyJson: Record<string, unknown> = {};
+        try {
+          verifyResp = await fetch(`${saspayConfig.apiBaseUrl}${resolvedVerifyPath}`, {
+            headers: { Authorization: `Bearer ${saspayConfig.secretKey}` },
+          });
+          verifyJson = (await verifyResp.json().catch(() => ({}))) as Record<string, unknown>;
+        } catch {
+          return new Response(JSON.stringify({ error: 'Vérification SasPay temporairement indisponible ; nouvelle tentative demandée.' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (!verifyResp.ok) {
+          return new Response(JSON.stringify({ error: 'Vérification SasPay temporairement indisponible.' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+        }
+        const verifyData = (verifyJson?.data ?? verifyJson) as Record<string, unknown>;
+        const verifiedStatus = String(verifyData?.status ?? verifyJson?.status ?? '').toLowerCase();
 
         if (
           verifiedStatus === 'success' ||
           verifiedStatus === 'succeeded' ||
           verifiedStatus === 'completed'
         ) {
-          await adminClient.rpc('confirm_saspay_subscription_payment', {
+          const { error: confirmationError } = await adminClient.rpc('confirm_saspay_subscription_payment_verified', {
             p_transaction_id: tx.id,
             p_saspay_payment_id: paymentId,
             p_raw_payload: verifyJson,
           });
+          if (confirmationError) {
+            return new Response(JSON.stringify({ error: 'Paiement reçu mais validation locale refusée.' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+          }
           processingStatus = 'verified';
         } else {
-          processingStatus = 'ignored';
-          errorMessage = `Statut vérifié côté SasPay non final : ${verifiedStatus || 'inconnu'}`;
+          // Un événement SUCCESS dont l'API de vérification n'est pas encore finale
+          // doit être rejoué par SasPay, pas acquitté définitivement.
+          return new Response(JSON.stringify({
+            received: true,
+            retry: true,
+            verified_status: verifiedStatus || 'unknown',
+          }), { status: 503, headers: { 'Content-Type': 'application/json' } });
         }
       }
     } else if (eventType === 'transaction.failed' || eventType === 'transaction.cancelled') {
@@ -201,7 +226,8 @@ Deno.serve(async (req: Request) => {
           provider_status: nextStatus,
           raw_status_payload: payload,
         })
-        .eq('id', tx.id);
+        .eq('id', tx.id)
+        .neq('status', 'success');
       processingStatus = 'verified';
     }
 

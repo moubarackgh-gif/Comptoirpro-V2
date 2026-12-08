@@ -79,13 +79,11 @@ Deno.serve(async (req: Request) => {
 
     const body = await req.json();
     const countryCode = String(body?.country_code ?? 'BJ').toUpperCase();
-    const networkCode = String(body?.network_code ?? '').trim();
-    const customerPhone = String(body?.customer_phone ?? '').trim();
     const idempotencyKey = String(body?.idempotency_key ?? crypto.randomUUID()).trim();
 
-    if (!networkCode || customerPhone.length < 8) {
+    if (!/^[A-Z]{2}$/.test(countryCode)) {
       return new Response(
-        JSON.stringify({ error: 'Réseau Mobile Money et numéro de téléphone valides requis.' }),
+        JSON.stringify({ error: 'Code pays invalide.' }),
         { status: 400, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -118,17 +116,47 @@ Deno.serve(async (req: Request) => {
       .from('saspay_transactions')
       .select('*')
       .eq('idempotency_key', idempotencyKey)
+      .eq('organization_id', profile.organization_id)
+      .eq('environment', saspayConfig.environment)
       .maybeSingle();
 
     if (existingTx) {
       return new Response(
         JSON.stringify({
           transaction: existingTx,
+          checkout_url: existingTx.checkout_url,
           duplicate: true,
           environment: saspayConfig.environment,
         }),
         { status: 200, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } }
       );
+    }
+
+    // Reprendre une session ouverte au lieu de créer un second checkout facturable.
+    const { data: pendingTx } = await adminClient
+      .from('saspay_transactions')
+      .select('*')
+      .eq('organization_id', profile.organization_id)
+      .eq('environment', saspayConfig.environment)
+      .in('status', ['initiated', 'pending'])
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (pendingTx) {
+      if (pendingTx.checkout_url) {
+        return new Response(JSON.stringify({
+          transaction: pendingTx,
+          checkout_url: pendingTx.checkout_url,
+          duplicate: true,
+          resumed: true,
+          environment: saspayConfig.environment,
+        }), { status: 200, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({
+        error: 'Une demande de paiement est déjà en cours de préparation. Réessayez dans une minute.',
+        transaction_id: pendingTx.id,
+      }), { status: 409, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
     }
 
     const { data: createdTx, error: insertErr } = await adminClient
@@ -139,8 +167,8 @@ Deno.serve(async (req: Request) => {
         amount_fcfa: plan.monthly_price_fcfa,
         currency: 'XOF',
         country_code: countryCode,
-        network_code: networkCode,
-        customer_phone: customerPhone,
+        network_code: null,
+        customer_phone: null,
         idempotency_key: idempotencyKey,
         status: 'initiated',
         environment: saspayConfig.environment,
@@ -151,15 +179,46 @@ Deno.serve(async (req: Request) => {
       .single();
 
     if (insertErr || !createdTx) {
+      // L'index unique reste l'arbitre en cas de deux requêtes simultanées.
+      // On récupère la session déjà créée au lieu de lancer un second checkout.
+      if (insertErr?.code === '23505') {
+        const { data: racedTx } = await adminClient
+          .from('saspay_transactions')
+          .select('*')
+          .eq('organization_id', profile.organization_id)
+          .eq('environment', saspayConfig.environment)
+          .in('status', ['initiated', 'pending'])
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (racedTx?.checkout_url) {
+          return new Response(JSON.stringify({
+            transaction: racedTx,
+            checkout_url: racedTx.checkout_url,
+            duplicate: true,
+            resumed: true,
+            environment: saspayConfig.environment,
+          }), { status: 200, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+        }
+        if (racedTx) {
+          return new Response(JSON.stringify({
+            error: 'Une demande de paiement est déjà en cours de préparation. Ne relancez pas le paiement.',
+            transaction_id: racedTx.id,
+          }), { status: 409, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+        }
+      }
       return new Response(
         JSON.stringify({ error: insertErr?.message ?? 'Erreur enregistrement transaction.' }),
         { status: 400, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    const nameParts = (profile.full_name || 'Client COMPTOIRPRO').split(' ');
-    const firstName = nameParts[0] || 'Client';
-    const lastName = nameParts.slice(1).join(' ') || 'COMPTOIRPRO';
+    const customerName = String(profile.full_name || 'Client COMPTOIRPRO').trim();
+    const customerEmail = String(profile.email || user.email || '').trim();
+    if (!customerEmail || !customerName) {
+      await adminClient.from('saspay_transactions').update({ status: 'failed', last_error: 'Email et nom requis pour le checkout SasPay.' }).eq('id', createdTx.id);
+      return new Response(JSON.stringify({ error: 'Un email valide et un nom sont nécessaires pour ouvrir le paiement.' }), { status: 400, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+    }
     const initiatePath = saspayConfig.initiatePath.startsWith('/')
       ? saspayConfig.initiatePath
       : `/${saspayConfig.initiatePath}`;
@@ -171,20 +230,14 @@ Deno.serve(async (req: Request) => {
         headers: {
           Authorization: `Bearer ${saspayConfig.secretKey}`,
           'Content-Type': 'application/json',
-          'Idempotency-Key': idempotencyKey,
         },
         body: JSON.stringify({
           amount: Number(plan.monthly_price_fcfa).toFixed(2),
           currency: 'XOF',
-          country: countryCode,
-          network: networkCode,
           description: `Abonnement COMPTOIRPRO - ${plan.label}`,
-          customer: {
-            email: profile.email,
-            first_name: firstName,
-            last_name: lastName,
-            phone: customerPhone,
-          },
+          country: countryCode,
+          customer_email: customerEmail,
+          customer_name: customerName,
           metadata: {
             transaction_id: createdTx.id,
             organization_id: profile.organization_id,
@@ -221,11 +274,13 @@ Deno.serve(async (req: Request) => {
     } catch (networkErr) {
       const msg =
         networkErr instanceof Error ? networkErr.message : 'Erreur communication SasPay.';
+      // Un timeout ne prouve pas que SasPay n'a pas créé la session.
+      // Garder la transaction ouverte évite un second paiement potentiellement facturable.
       await adminClient
         .from('saspay_transactions')
         .update({
-          status: 'failed',
-          provider_status: 'network_error',
+          status: 'initiated',
+          provider_status: 'network_error_ambiguous',
           last_error: msg,
         })
         .eq('id', createdTx.id);
@@ -240,22 +295,36 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const nestedData = (saspayJson?.data ?? {}) as Record<string, unknown>;
-    const saspayPaymentId = String(
-      nestedData?.id ?? saspayJson?.id ?? saspayJson?.payment_id ?? ''
-    );
+    const checkoutData = (saspayJson?.data ?? saspayJson) as Record<string, unknown>;
+    const checkoutSessionId = String(checkoutData?.id ?? '').trim();
+    const checkoutUrl = String(checkoutData?.checkout_url ?? '').trim();
+    if (!checkoutSessionId || !/^https:\/\//i.test(checkoutUrl)) {
+      // Une réponse 2xx mal formée peut cacher une session créée côté SasPay.
+      // Ne pas libérer le verrou de paiement automatiquement.
+      await adminClient.from('saspay_transactions').update({
+        status: 'initiated',
+        provider_status: 'invalid_checkout_response_ambiguous',
+        last_error: 'Réponse checkout SasPay incomplète ou URL non sécurisée ; rapprochement manuel requis.',
+        raw_status_payload: saspayJson,
+      }).eq('id', createdTx.id);
+      return new Response(JSON.stringify({ error: 'SasPay n’a pas retourné un lien de paiement sécurisé valide.' }), { status: 502, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+    }
 
-    const { data: updatedTx } = await adminClient
+    const { data: updatedTx, error: updateErr } = await adminClient
       .from('saspay_transactions')
       .update({
-        saspay_payment_id: saspayPaymentId || null,
+        checkout_session_id: checkoutSessionId,
+        checkout_url: checkoutUrl,
         status: 'pending',
-        provider_status: String(nestedData?.status ?? saspayJson?.status ?? 'pending'),
+        provider_status: String(checkoutData?.status ?? 'PENDING'),
         raw_status_payload: saspayJson,
       })
       .eq('id', createdTx.id)
       .select('*')
       .single();
+    if (updateErr || !updatedTx) {
+      return new Response(JSON.stringify({ error: 'Session SasPay créée mais son enregistrement local a échoué. Ne relancez pas le paiement ; contactez le support avec la référence ' + createdTx.id }), { status: 500, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+    }
 
     return new Response(
       JSON.stringify({

@@ -142,10 +142,6 @@ export const AbonnementPage: React.FC = () => {
 
   const handleInitiatePayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (phone.trim().length < 6) {
-      setActionError('Saisissez un numéro Mobile Money valide.');
-      return;
-    }
     setBusy(true);
     setActionError(null);
     setActionInfo(null);
@@ -160,6 +156,12 @@ export const AbonnementPage: React.FC = () => {
       if (res.missingConfig) setMissingConfigItems(res.missingConfig);
       if (res.configurationRequired) {
         setConfigPendingNotice(res.message);
+      } else if (res.checkoutUrl) {
+        if (!/^https:\/\//i.test(res.checkoutUrl)) {
+          throw new Error('Lien de paiement non sécurisé refusé.');
+        }
+        window.location.assign(res.checkoutUrl);
+        return;
       } else {
         setActionInfo(res.message);
         await reload(true);
@@ -360,7 +362,7 @@ export const AbonnementPage: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <CreditCard className="w-4 h-4 text-teal-800" aria-hidden="true" />
                   <h3 className="font-display text-base font-bold text-slate-900">
-                    Renouveler par Mobile Money (SasPay)
+                    Paiement sécurisé par SasPay
                   </h3>
                 </div>
                 <SemanticStatusText
@@ -385,30 +387,14 @@ export const AbonnementPage: React.FC = () => {
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-slate-800 mb-1.5">
-                    Opérateur Mobile Money
-                  </label>
-                  <select
-                    value={networkCode}
-                    onChange={(e) => setNetworkCode(e.target.value)}
-                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
-                  >
-                    {availableNetworks.map((net) => (
-                      <option key={net.code} value={net.code}>
-                        {net.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+
               </div>
 
               <InputField
-                label="Numéro Mobile Money du payeur"
+                label="Numéro Mobile Money (facultatif)"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="Ex. +229 97 00 00 00"
-                required
               />
 
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between text-sm">
@@ -419,7 +405,7 @@ export const AbonnementPage: React.FC = () => {
               </div>
 
               <Button type="submit" fullWidth loading={busy}>
-                Initier le paiement ({formatFCFA(quote.monthlyPriceFcfa)})
+                Continuer vers SasPay ({formatFCFA(quote.monthlyPriceFcfa)})
               </Button>
             </form>
 
@@ -441,13 +427,13 @@ export const AbonnementPage: React.FC = () => {
                     >
                       <div>
                         <p className="text-sm font-semibold text-slate-900">
-                          {formatFCFA(tx.amount_fcfa)} · {tx.network_code}{' '}
+                          {formatFCFA(tx.amount_fcfa)}{' '}
                           <span className="text-xs font-normal text-slate-500">
                             ({tx.environment === 'production' && tx.is_sandbox === false ? 'PROD' : 'SANDBOX'})
                           </span>
                         </p>
                         <p className="text-xs text-slate-500">
-                          {tx.customer_phone} · {formatDateTimeFR(tx.created_at)}
+                          {tx.customer_phone ? `${tx.customer_phone} · ` : ''}{formatDateTimeFR(tx.created_at)}
                         </p>
                         {tx.last_error && (
                           <p className="text-xs text-red-700 mt-0.5">{tx.last_error}</p>

@@ -289,10 +289,12 @@ export interface SasPayTransaction {
   plan_code: string;
   amount_fcfa: number;
   country_code: string;
-  network_code: string;
-  customer_phone: string;
+  network_code: string | null;
+  customer_phone: string | null;
   idempotency_key: string;
   saspay_payment_id?: string | null;
+  checkout_session_id?: string | null;
+  checkout_url?: string | null;
   status: 'initiated' | 'pending' | 'success' | 'failed' | 'cancelled';
   environment?: SasPayEnvironment;
   is_sandbox?: boolean;

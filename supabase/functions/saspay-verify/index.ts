@@ -90,11 +90,20 @@ Deno.serve(async (req: Request) => {
       .eq('organization_id', profile.organization_id)
       .single();
 
-    if (!tx || !tx.saspay_payment_id) {
+    if (!tx || (!tx.saspay_payment_id && !tx.checkout_session_id)) {
       return new Response(JSON.stringify({ error: 'Transaction introuvable.' }), {
         status: 404,
         headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' },
       });
+    }
+
+    // Ne jamais vérifier une transaction avec la clé d'un autre environnement.
+    if ((tx.environment ?? 'sandbox') !== saspayConfig.environment) {
+      return new Response(JSON.stringify({
+        verified: false,
+        status: 'environment_mismatch',
+        error: 'Cette transaction appartient à un autre environnement SasPay.',
+      }), { status: 409, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
     }
 
     // Garde anti-mélange d'environnements Sandbox / Production
@@ -121,12 +130,40 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    let paymentId = String(tx.saspay_payment_id ?? '');
+    if (tx.checkout_session_id) {
+      const sessionResp = await fetch(`${saspayConfig.apiBaseUrl}/checkout-sessions/${encodeURIComponent(tx.checkout_session_id)}/status/`, {
+        headers: { Authorization: `Bearer ${saspayConfig.secretKey}` },
+      });
+      const sessionJson = (await sessionResp.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!sessionResp.ok) {
+        return new Response(JSON.stringify({ verified: false, status: 'communication_error', error: String(sessionJson?.message ?? `HTTP ${sessionResp.status}`) }), { status: 502, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+      }
+      const sessionData = (sessionJson?.data ?? sessionJson) as Record<string, unknown>;
+      const sessionStatus = String(sessionData?.status ?? '').toUpperCase();
+      if (sessionStatus !== 'PAID') {
+        const mappedStatus = sessionStatus === 'FAILED' ? 'failed' : sessionStatus === 'CANCELLED' || sessionStatus === 'EXPIRED' ? 'cancelled' : null;
+        if (mappedStatus) {
+          await adminClient.from('saspay_transactions').update({
+            status: mappedStatus,
+            provider_status: sessionStatus,
+          }).eq('id', tx.id).neq('status', 'success');
+        }
+        return new Response(JSON.stringify({ verified: false, status: sessionStatus.toLowerCase() || 'pending', environment: saspayConfig.environment }), { status: 200, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+      }
+      paymentId = String(sessionData?.transaction_id ?? '').trim();
+      if (!paymentId) {
+        return new Response(JSON.stringify({ verified: false, status: 'pending', error: 'Checkout payé mais transaction en attente de rapprochement.' }), { status: 200, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+      }
+      await adminClient.from('saspay_transactions').update({ saspay_payment_id: paymentId }).eq('id', tx.id);
+    }
+
     const verifyTemplate = saspayConfig.verifyPath.startsWith('/')
       ? saspayConfig.verifyPath
       : `/${saspayConfig.verifyPath}`;
     const resolvedVerifyPath = verifyTemplate.includes('{payment_id}')
-      ? verifyTemplate.replace('{payment_id}', encodeURIComponent(tx.saspay_payment_id))
-      : `${verifyTemplate.replace(/\/+$/, '')}/${encodeURIComponent(tx.saspay_payment_id)}`;
+      ? verifyTemplate.replace('{payment_id}', encodeURIComponent(paymentId))
+      : `${verifyTemplate.replace(/\/+$/, '')}/${encodeURIComponent(paymentId)}`;
 
     let verifyJson: Record<string, unknown> = {};
     try {
@@ -166,7 +203,7 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const nestedData = (verifyJson?.data ?? {}) as Record<string, unknown>;
+    const nestedData = (verifyJson?.data ?? verifyJson) as Record<string, unknown>;
     const providerStatus = String(nestedData?.status ?? verifyJson?.status ?? '').toLowerCase();
 
     if (
@@ -174,11 +211,14 @@ Deno.serve(async (req: Request) => {
       providerStatus === 'succeeded' ||
       providerStatus === 'completed'
     ) {
-      await adminClient.rpc('confirm_saspay_subscription_payment', {
+      const { error: confirmationError } = await adminClient.rpc('confirm_saspay_subscription_payment_verified', {
         p_transaction_id: tx.id,
-        p_saspay_payment_id: tx.saspay_payment_id,
+        p_saspay_payment_id: paymentId,
         p_raw_payload: verifyJson,
       });
+      if (confirmationError) {
+        return new Response(JSON.stringify({ verified: false, status: 'verification_rejected', error: confirmationError.message }), { status: 409, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+      }
 
       return new Response(
         JSON.stringify({

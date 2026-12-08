@@ -38,7 +38,7 @@ export function resolveSasPayServerConfig(): SasPayServerConfig {
     isProd
       ? Deno.env.get('SASPAY_PROD_API_BASE_URL')
       : Deno.env.get('SASPAY_SANDBOX_API_BASE_URL')
-  )?.trim().replace(/\/+$/, '') ?? '';
+  )?.trim().replace(/\/+$/, '') || (isProd ? 'https://api.saspay.me/api/v1' : 'https://sandbox-api.saspay.me/api/v1');
 
   const secretKey = (
     isProd
@@ -53,8 +53,8 @@ export function resolveSasPayServerConfig(): SasPayServerConfig {
   )?.trim() ?? '';
 
   // Aucune route propriétaire SasPay n'est codée en dur sans confirmation officielle
-  const initiatePath = (Deno.env.get('SASPAY_INITIATE_PATH') ?? '').trim();
-  const verifyPath = (Deno.env.get('SASPAY_VERIFY_PATH') ?? '').trim();
+  const initiatePath = (Deno.env.get('SASPAY_INITIATE_PATH') ?? '/checkout-sessions/').trim();
+  const verifyPath = (Deno.env.get('SASPAY_VERIFY_PATH') ?? '/payments/{payment_id}/verify/').trim();
   const webhookSignatureHeader = (
     Deno.env.get('SASPAY_WEBHOOK_SIGNATURE_HEADER') ?? 'X-Webhook-Signature'
   ).trim();
@@ -67,21 +67,10 @@ export function resolveSasPayServerConfig(): SasPayServerConfig {
   const missingForVerify: string[] = [];
   const missingForWebhook: string[] = [];
 
-  if (!apiBaseUrl) {
-    missingForInitiate.push(`${prefix}_API_BASE_URL`);
-    missingForVerify.push(`${prefix}_API_BASE_URL`);
-  }
   if (!secretKey) {
     missingForInitiate.push(`${prefix}_SECRET_KEY`);
     missingForVerify.push(`${prefix}_SECRET_KEY`);
     missingForWebhook.push(`${prefix}_SECRET_KEY`);
-  }
-  if (!initiatePath) {
-    missingForInitiate.push('SASPAY_INITIATE_PATH (selon documentation officielle SasPay)');
-  }
-  if (!verifyPath) {
-    missingForVerify.push('SASPAY_VERIFY_PATH (selon documentation officielle SasPay)');
-    missingForWebhook.push('SASPAY_VERIFY_PATH (re-vérification serveur obligatoire)');
   }
   if (!webhookSecret) {
     missingForWebhook.push(`${prefix}_WEBHOOK_SECRET`);
