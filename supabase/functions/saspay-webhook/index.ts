@@ -132,7 +132,9 @@ Deno.serve(async (req: Request) => {
         processing_status: 'ignored',
         payload_summary: { payment_id: paymentId, reason: 'transaction_not_found' },
       });
-      const needsRetry = eventType === 'transaction.success';
+      // Tous les événements finaux doivent être rejoués si le paiement n'est
+      // pas encore rapproché localement : perdre un échec laisserait le checkout bloqué. 
+      const needsRetry = ['transaction.success', 'transaction.failed', 'transaction.cancelled'].includes(eventType);
       return new Response(JSON.stringify({ received: true, matched: false, retry: needsRetry }), {
         status: needsRetry ? 503 : 200,
         headers: { 'Content-Type': 'application/json' },
