@@ -107,10 +107,10 @@ Deno.serve(async (req: Request) => {
     if (eventType === 'webhook.test' || eventType === 'transaction.created') {
       await adminClient.from('saspay_webhook_events').insert({
         environment: saspayConfig.environment,
-        event_type: 'webhook.test',
+        event_type: eventType,
         signature_valid: true,
-        processing_status: 'received',
-        payload_summary: { event: eventType },
+        processing_status: 'ignored',
+        payload_summary: { event: eventType, reason: 'non_final_event' },
       });
       return new Response(JSON.stringify({ received: true, environment: saspayConfig.environment }), {
         status: 200,
@@ -132,8 +132,9 @@ Deno.serve(async (req: Request) => {
         processing_status: 'ignored',
         payload_summary: { payment_id: paymentId, reason: 'transaction_not_found' },
       });
-      return new Response(JSON.stringify({ received: true, matched: false, retry: true }), {
-        status: 503,
+      const needsRetry = eventType === 'transaction.success';
+      return new Response(JSON.stringify({ received: true, matched: false, retry: needsRetry }), {
+        status: needsRetry ? 503 : 200,
         headers: { 'Content-Type': 'application/json' },
       });
     }
