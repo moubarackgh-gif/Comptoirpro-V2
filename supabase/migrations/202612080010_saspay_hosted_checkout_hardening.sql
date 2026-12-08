@@ -12,6 +12,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS saspay_transactions_checkout_session_id_uidx
   ON public.saspay_transactions (checkout_session_id)
   WHERE checkout_session_id IS NOT NULL;
 
+-- Prevent parallel pending subscription checkouts for one organization/environment.
+CREATE UNIQUE INDEX IF NOT EXISTS saspay_transactions_one_pending_per_org_env_uidx
+  ON public.saspay_transactions (organization_id, environment)
+  WHERE status IN ('initiated', 'pending');
+
 -- Validate the gateway's flat payment-verification response before calling
 -- the existing idempotent subscription-confirmation function.
 CREATE OR REPLACE FUNCTION public.confirm_saspay_subscription_payment_verified(
