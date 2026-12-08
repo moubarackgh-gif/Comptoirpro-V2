@@ -1,0 +1,221 @@
+// ============================================================================
+// COMPTOIRPRO V2 — EDGE FUNCTION : VÉRIFICATION SERVEUR SASPAY (SANDBOX / PROD)
+// Ne fait jamais confiance au retour du navigateur ; vérifie l'environnement
+// exact de la transaction et délègue à confirm_saspay_subscription_payment.
+// ============================================================================
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
+import { resolveSasPayServerConfig, saspayCorsHeaders } from '../_shared/saspayConfig.ts';
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: saspayCorsHeaders });
+  }
+
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Méthode non autorisée.' }), {
+      status: 405,
+      headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+
+  try {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
+    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+    const saspayConfig = resolveSasPayServerConfig();
+
+    const authHeader = req.headers.get('Authorization');
+    if (!authHeader) {
+      return new Response(JSON.stringify({ error: 'Authentification requise.' }), {
+        status: 401,
+        headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+      global: { headers: { Authorization: authHeader } },
+    });
+    const {
+      data: { user },
+    } = await userClient.auth.getUser();
+    if (!user) {
+      return new Response(JSON.stringify({ error: 'Session invalide.' }), {
+        status: 401,
+        headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (saspayConfig.missingForVerify.length > 0) {
+      return new Response(
+        JSON.stringify({
+          verified: false,
+          status: 'configuration_required',
+          configuration_required: true,
+          environment: saspayConfig.environment,
+          missing_config: saspayConfig.missingForVerify,
+          error: `Vérification SasPay (${saspayConfig.environment.toUpperCase()}) en attente de configuration : ${saspayConfig.missingForVerify.join(', ')}.`,
+        }),
+        { status: 200, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const body = await req.json();
+    const transactionId = String(body?.transaction_id ?? '').trim();
+    if (!transactionId) {
+      return new Response(JSON.stringify({ error: 'transaction_id requis.' }), {
+        status: 400,
+        headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const adminClient = createClient(supabaseUrl, serviceRoleKey);
+    const { data: profile } = await adminClient
+      .from('profiles')
+      .select('organization_id, role')
+      .eq('id', user.id)
+      .single();
+
+    if (!profile?.organization_id || (profile.role !== 'patron' && profile.role !== 'super_admin')) {
+      return new Response(JSON.stringify({ error: 'Accès non autorisé.' }), {
+        status: 403,
+        headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const { data: tx } = await adminClient
+      .from('saspay_transactions')
+      .select('*')
+      .eq('id', transactionId)
+      .eq('organization_id', profile.organization_id)
+      .single();
+
+    if (!tx || !tx.saspay_payment_id) {
+      return new Response(JSON.stringify({ error: 'Transaction introuvable.' }), {
+        status: 404,
+        headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Garde anti-mélange d'environnements Sandbox / Production
+    if ((tx.environment ?? 'sandbox') !== saspayConfig.environment) {
+      return new Response(
+        JSON.stringify({
+          verified: false,
+          status: 'environment_mismatch',
+          error: `Transaction créée en mode ${tx.environment ?? 'sandbox'}, mais le serveur est en mode ${saspayConfig.environment}.`,
+        }),
+        { status: 409, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (tx.status === 'success') {
+      return new Response(
+        JSON.stringify({
+          verified: true,
+          status: 'success',
+          environment: saspayConfig.environment,
+          is_sandbox: saspayConfig.isSandbox,
+        }),
+        { status: 200, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const verifyTemplate = saspayConfig.verifyPath.startsWith('/')
+      ? saspayConfig.verifyPath
+      : `/${saspayConfig.verifyPath}`;
+    const resolvedVerifyPath = verifyTemplate.includes('{payment_id}')
+      ? verifyTemplate.replace('{payment_id}', encodeURIComponent(tx.saspay_payment_id))
+      : `${verifyTemplate.replace(/\/+$/, '')}/${encodeURIComponent(tx.saspay_payment_id)}`;
+
+    let verifyJson: Record<string, unknown> = {};
+    try {
+      const verifyResp = await fetch(`${saspayConfig.apiBaseUrl}${resolvedVerifyPath}`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${saspayConfig.secretKey}`,
+          'Content-Type': 'application/json',
+        },
+      });
+      verifyJson = (await verifyResp.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!verifyResp.ok) {
+        const msg = String(verifyJson?.message ?? `HTTP ${verifyResp.status}`);
+        await adminClient
+          .from('saspay_transactions')
+          .update({
+            provider_status: `verify_http_${verifyResp.status}`,
+            last_error: msg,
+            raw_status_payload: verifyJson,
+          })
+          .eq('id', tx.id);
+
+        return new Response(
+          JSON.stringify({ verified: false, status: 'communication_error', error: msg }),
+          { status: 502, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    } catch (networkErr) {
+      const msg = networkErr instanceof Error ? networkErr.message : 'Erreur réseau SasPay.';
+      await adminClient
+        .from('saspay_transactions')
+        .update({ provider_status: 'network_error', last_error: msg })
+        .eq('id', tx.id);
+      return new Response(
+        JSON.stringify({ verified: false, status: 'communication_error', error: msg }),
+        { status: 502, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const nestedData = (verifyJson?.data ?? {}) as Record<string, unknown>;
+    const providerStatus = String(nestedData?.status ?? verifyJson?.status ?? '').toLowerCase();
+
+    if (
+      providerStatus === 'success' ||
+      providerStatus === 'succeeded' ||
+      providerStatus === 'completed'
+    ) {
+      await adminClient.rpc('confirm_saspay_subscription_payment', {
+        p_transaction_id: tx.id,
+        p_saspay_payment_id: tx.saspay_payment_id,
+        p_raw_payload: verifyJson,
+      });
+
+      return new Response(
+        JSON.stringify({
+          verified: true,
+          status: 'success',
+          environment: saspayConfig.environment,
+          is_sandbox: saspayConfig.isSandbox,
+        }),
+        { status: 200, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (providerStatus === 'failed' || providerStatus === 'cancelled') {
+      await adminClient
+        .from('saspay_transactions')
+        .update({
+          status: providerStatus,
+          provider_status: providerStatus,
+          verified_at: new Date().toISOString(),
+          raw_status_payload: verifyJson,
+        })
+        .eq('id', tx.id);
+    }
+
+    return new Response(
+      JSON.stringify({
+        verified: false,
+        status: providerStatus || 'pending',
+        environment: saspayConfig.environment,
+        is_sandbox: saspayConfig.isSandbox,
+      }),
+      { status: 200, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } }
+    );
+  } catch (err) {
+    return new Response(
+      JSON.stringify({ error: err instanceof Error ? err.message : 'Erreur interne.' }),
+      { status: 500, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } }
+    );
+  }
+});

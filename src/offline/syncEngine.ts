@@ -1,0 +1,379 @@
+import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase.ts';
+import {
+  deleteSyncQueueItem,
+  findSyncItemByIdempotency,
+  listSyncQueueItems,
+  putSyncQueueItem,
+  type OfflineOperationType,
+  type OfflineSyncItem,
+  type OfflineSyncStatus,
+} from './db.ts';
+
+export const SYNC_STATUS_LABELS: Record<OfflineSyncStatus, string> = {
+  local: 'Enregistrée localement',
+  pending: 'En attente de synchronisation',
+  syncing: 'Synchronisation en cours',
+  synced: 'Synchronisée',
+  failed: 'Échec de synchronisation',
+  conflict: 'Conflit à résoudre',
+};
+
+export interface SyncProcessSummary {
+  processed: number;
+  syncedCount: number;
+  failedCount: number;
+  conflictCount: number;
+  sessionExpired: boolean;
+  offline: boolean;
+}
+
+export type SyncOperationExecutor = (item: OfflineSyncItem) => Promise<void>;
+
+export function classifySyncError(error: unknown): {
+  kind: 'session_expired' | 'conflict' | 'retryable';
+  message: string;
+} {
+  const raw =
+    error && typeof error === 'object' && 'message' in error
+      ? String((error as { message: unknown }).message)
+      : String(error ?? 'Erreur inconnue');
+  const lower = raw.toLowerCase();
+
+  if (
+    lower.includes('jwt') ||
+    lower.includes('expired') ||
+    lower.includes('refresh_token') ||
+    lower.includes('session invalide') ||
+    lower.includes('non authentifié') ||
+    lower.includes('401')
+  ) {
+    return {
+      kind: 'session_expired',
+      message: 'Session expirée : reconnectez-vous pour synchroniser les opérations en attente.',
+    };
+  }
+
+  if (
+    lower.includes('stock insuffisant') ||
+    lower.includes('épuisé') ||
+    lower.includes('déjà soldée') ||
+    lower.includes('double encaissement') ||
+    lower.includes('plafond') ||
+    lower.includes('indisponible') ||
+    lower.includes('double occupation') ||
+    lower.includes('caisse introuvable') ||
+    lower.includes('déjà clôturée') ||
+    lower.includes('transition interdite') ||
+    lower.includes('permission') ||
+    lower.includes('suspendu')
+  ) {
+    return {
+      kind: 'conflict',
+      message: raw,
+    };
+  }
+
+  return {
+    kind: 'retryable',
+    message: raw || 'Réseau indisponible ou erreur temporaire.',
+  };
+}
+
+function makeUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `sync-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export async function enqueueOfflineOperation(input: {
+  organizationId: string;
+  operation: OfflineOperationType;
+  label: string;
+  payload: Record<string, unknown>;
+  idempotencyKey?: string;
+  initialStatus?: OfflineSyncStatus;
+}): Promise<{ item: OfflineSyncItem; deduplicated: boolean }> {
+  const key = input.idempotencyKey?.trim() || makeUuid();
+  const existing = await findSyncItemByIdempotency(key);
+  if (existing) {
+    return { item: existing, deduplicated: true };
+  }
+
+  const now = new Date().toISOString();
+  const item: OfflineSyncItem = {
+    id: makeUuid(),
+    idempotency_key: key,
+    organization_id: input.organizationId,
+    operation: input.operation,
+    label: input.label,
+    payload: input.payload,
+    status: input.initialStatus ?? 'pending',
+    retry_count: 0,
+    created_at: now,
+    updated_at: now,
+  };
+  await putSyncQueueItem(item);
+  return { item, deduplicated: false };
+}
+
+export const executeSupabaseSyncItem: SyncOperationExecutor = async (item) => {
+  const supabase = getSupabaseClient();
+  if (!supabase || !isSupabaseConfigured) {
+    throw new Error('Connexion Supabase non configurée.');
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session) {
+    throw new Error('JWT session expirée : reconnexion requise.');
+  }
+
+  const p = item.payload;
+  switch (item.operation) {
+    case 'open_register': {
+      const { error } = await supabase.rpc('open_cash_register', {
+        p_module: p.module,
+        p_opening_float_fcfa: p.openingFloatFcfa,
+      });
+      if (error) throw error;
+      return;
+    }
+    case 'close_register': {
+      const { error } = await supabase.rpc('close_cash_register', {
+        p_register_id: p.registerId,
+        p_counted_closing_fcfa: p.countedFcfa,
+        p_cash_handover_fcfa: p.handoverFcfa,
+        p_notes: p.closingNotes ?? null,
+      });
+      if (error) throw error;
+      return;
+    }
+    case 'record_expense': {
+      const { error } = await supabase.rpc('record_expense', {
+        p_module: p.module,
+        p_category: p.category,
+        p_description: p.description,
+        p_amount_fcfa: p.amountFcfa,
+        p_payment_method: p.paymentMethod,
+      });
+      if (error) throw error;
+      return;
+    }
+    case 'adjust_stock': {
+      const { error } = await supabase.rpc('adjust_product_stock', {
+        p_product_id: p.productId,
+        p_delta: p.delta,
+        p_movement_type: p.movementType,
+        p_reason: p.reason,
+      });
+      if (error) throw error;
+      return;
+    }
+    case 'receive_purchase_order': {
+      const { error } = await supabase.rpc('receive_purchase_order', {
+        p_supplier_id: p.supplierId ?? null,
+        p_module: p.module,
+        p_product_id: p.productId,
+        p_quantity_packs: p.quantityPacks,
+        p_units_per_pack: p.unitsPerPack,
+        p_pack_cost_fcfa: p.packCostFcfa,
+        p_notes: p.notes ?? null,
+        p_idempotency_key: item.idempotency_key,
+      });
+      if (error) throw error;
+      return;
+    }
+    case 'bar_sale': {
+      const { error } = await supabase.rpc('create_bar_sale', {
+        p_items: p.items,
+        p_payment_method: p.paymentMethod,
+        p_credit_customer_id: p.creditCustomerId ?? null,
+        p_idempotency_key: item.idempotency_key,
+      });
+      if (error) throw error;
+      return;
+    }
+    case 'cancel_bar_sale': {
+      const { error } = await supabase.rpc('cancel_or_refund_bar_sale', {
+        p_sale_id: p.saleId,
+        p_mode: p.mode,
+        p_reason: p.reason,
+      });
+      if (error) throw error;
+      return;
+    }
+    case 'record_credit_payment': {
+      const { error } = await supabase.rpc('record_credit_payment', {
+        p_customer_id: p.customerId,
+        p_amount_fcfa: p.amountFcfa,
+        p_payment_method: p.paymentMethod,
+        p_notes: p.notes ?? null,
+      });
+      if (error) throw error;
+      return;
+    }
+    case 'restaurant_payment': {
+      const { error } = await supabase.rpc('pay_restaurant_order', {
+        p_order_id: p.orderId,
+        p_amount_fcfa: p.amountFcfa,
+        p_payment_method: p.paymentMethod,
+        p_credit_customer_id: p.creditCustomerId ?? null,
+        p_idempotency_key: item.idempotency_key,
+      });
+      if (error) throw error;
+      return;
+    }
+    case 'stay_payment_checkout': {
+      const { error } = await supabase.rpc('record_stay_payment_or_checkout', {
+        p_stay_id: p.stayId,
+        p_payment_amount_fcfa: p.paymentAmountFcfa,
+        p_payment_method: p.paymentMethod,
+        p_credit_customer_id: p.creditCustomerId ?? null,
+        p_checkout: Boolean(p.checkout),
+        p_next_room_status: p.nextRoomStatus ?? 'a_nettoyer',
+        p_notes: p.notes ?? null,
+        p_idempotency_key: item.idempotency_key,
+      });
+      if (error) throw error;
+      return;
+    }
+    case 'restaurant_order': {
+      throw new Error('Synchronisation directe de commande non supportée hors ligne sans ID table.');
+    }
+  }
+};
+
+export async function processSyncQueue(
+  organizationId: string,
+  options?: {
+    isOnline?: boolean;
+    executor?: SyncOperationExecutor;
+    includeFailed?: boolean;
+  }
+): Promise<SyncProcessSummary> {
+  const browserOnline =
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+  const online = options?.isOnline ?? browserOnline;
+  if (!online) {
+    return {
+      processed: 0,
+      syncedCount: 0,
+      failedCount: 0,
+      conflictCount: 0,
+      sessionExpired: false,
+      offline: true,
+    };
+  }
+
+  const executor = options?.executor ?? executeSupabaseSyncItem;
+  const allItems = await listSyncQueueItems(organizationId);
+  const candidates = allItems.filter((item) => {
+    if (item.status === 'local' || item.status === 'pending') return true;
+    if ((options?.includeFailed ?? true) && item.status === 'failed') return true;
+    return false;
+  });
+
+  let syncedCount = 0;
+  let failedCount = 0;
+  let conflictCount = 0;
+  let sessionExpired = false;
+
+  for (const item of candidates) {
+    // 1. Marque "Synchronisation en cours" dans IndexedDB avant l'appel serveur
+    const syncingItem: OfflineSyncItem = {
+      ...item,
+      status: 'syncing',
+      updated_at: new Date().toISOString(),
+    };
+    await putSyncQueueItem(syncingItem);
+
+    try {
+      await executor(syncingItem);
+      await putSyncQueueItem({
+        ...syncingItem,
+        status: 'synced',
+        last_error: undefined,
+        conflict_reason: undefined,
+        synced_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      syncedCount += 1;
+    } catch (err) {
+      const classified = classifySyncError(err);
+      if (classified.kind === 'session_expired') {
+        sessionExpired = true;
+        // Conserve l'opération en attente sans perte
+        await putSyncQueueItem({
+          ...syncingItem,
+          status: 'pending',
+          last_error: classified.message,
+          updated_at: new Date().toISOString(),
+        });
+        break;
+      }
+
+      if (classified.kind === 'conflict') {
+        conflictCount += 1;
+        await putSyncQueueItem({
+          ...syncingItem,
+          status: 'conflict',
+          conflict_reason: classified.message,
+          last_error: classified.message,
+          updated_at: new Date().toISOString(),
+        });
+        continue;
+      }
+
+      failedCount += 1;
+      await putSyncQueueItem({
+        ...syncingItem,
+        status: 'failed',
+        retry_count: syncingItem.retry_count + 1,
+        last_error: classified.message,
+        updated_at: new Date().toISOString(),
+      });
+    }
+  }
+
+  return {
+    processed: syncedCount + failedCount + conflictCount,
+    syncedCount,
+    failedCount,
+    conflictCount,
+    sessionExpired,
+    offline: false,
+  };
+}
+
+export async function retrySyncItem(
+  organizationId: string,
+  itemId: string,
+  executor?: SyncOperationExecutor,
+  isOnline?: boolean
+): Promise<SyncProcessSummary> {
+  const items = await listSyncQueueItems(organizationId);
+  const target = items.find((i) => i.id === itemId);
+  if (target) {
+    await putSyncQueueItem({
+      ...target,
+      status: 'pending',
+      updated_at: new Date().toISOString(),
+    });
+  }
+  return processSyncQueue(organizationId, { executor, isOnline, includeFailed: false });
+}
+
+export async function resolveConflictDismiss(itemId: string): Promise<void> {
+  await deleteSyncQueueItem(itemId);
+}
+
+export async function clearSyncedHistory(organizationId: string): Promise<void> {
+  const items = await listSyncQueueItems(organizationId);
+  for (const item of items) {
+    if (item.status === 'synced') {
+      await deleteSyncQueueItem(item.id);
+    }
+  }
+}

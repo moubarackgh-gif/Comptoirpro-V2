@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>COMPTOIRPRO — Hors connexion</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #041819;
+        color: #f8fafc;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      main {
+        max-width: 420px;
+        width: 100%;
+        background: #0b2425;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 20px;
+        padding: 28px;
+        text-align: center;
+      }
+      img {
+        width: 84px;
+        height: 84px;
+        border-radius: 18px;
+        margin-bottom: 16px;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 10px;
+      }
+      p {
+        font-size: 14px;
+        line-height: 1.5;
+        color: #cbd5e1;
+        margin: 0 0 20px;
+      }
+      button {
+        width: 100%;
+        min-height: 46px;
+        border: none;
+        border-radius: 12px;
+        background: #0f766e;
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      small {
+        display: block;
+        margin-top: 18px;
+        color: #94a3b8;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/icons/pwa-192x192.png" alt="COMPTOIRPRO" />
+      <h1>Connexion Internet indisponible</h1>
+      <p>
+        Votre téléphone n’a pas accès au réseau pour cette page. Dès le retour du signal, touchez « Réessayer » pour retrouver COMPTOIRPRO.
+      </p>
+      <button type="button" onclick="window.location.href='/'">Réessayer</button>
+      <small>COMPTOIRPRO · by Moubarack GH</small>
+    </main>
+  </body>
+</html>

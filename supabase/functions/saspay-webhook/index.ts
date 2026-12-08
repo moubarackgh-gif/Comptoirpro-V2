@@ -1,0 +1,236 @@
+// ============================================================================
+// COMPTOIRPRO V2 — EDGE FUNCTION : WEBHOOK SASPAY SÉCURISÉ (SANDBOX / PROD)
+// Vérifie signature HMAC-SHA256 + fenêtre anti-rejeu (300s), journalise chaque
+// notification dans saspay_webhook_events et exige une re-vérification serveur
+// avant confirmation (et en Sandbox, n'active jamais un abonnement réel).
+// ============================================================================
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
+import { resolveSasPayServerConfig } from '../_shared/saspayConfig.ts';
+
+async function verifyHmacSha256(
+  secret: string,
+  rawBody: string,
+  signature: string
+): Promise<boolean> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sigBuffer = await crypto.subtle.sign('HMAC', key, encoder.encode(rawBody));
+  const computedHex = Array.from(new Uint8Array(sigBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+
+  const cleaned = signature.replace(/^sha256=/i, '').trim().toLowerCase();
+  if (cleaned.length !== computedHex.length) return false;
+
+  let diff = 0;
+  for (let i = 0; i < computedHex.length; i++) {
+    diff |= computedHex.charCodeAt(i) ^ cleaned.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method !== 'POST') {
+    return new Response('Method Not Allowed', { status: 405 });
+  }
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+  const saspayConfig = resolveSasPayServerConfig();
+  const adminClient = createClient(supabaseUrl, serviceRoleKey);
+
+  try {
+    if (!saspayConfig.webhookSecret) {
+      return new Response(
+        JSON.stringify({
+          configuration_required: true,
+          environment: saspayConfig.environment,
+          error: `Secret webhook SasPay manquant pour ${saspayConfig.environment}.`,
+        }),
+        { status: 503, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const rawBody = await req.text();
+    const signature = req.headers.get(saspayConfig.webhookSignatureHeader) ?? '';
+    const timestampHeader = req.headers.get(saspayConfig.webhookTimestampHeader) ?? '';
+
+    const timestampSec = Number(timestampHeader);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!Number.isFinite(timestampSec) || Math.abs(nowSec - timestampSec) > 300) {
+      await adminClient.from('saspay_webhook_events').insert({
+        environment: saspayConfig.environment,
+        event_type: 'timestamp_expired',
+        signature_valid: false,
+        processing_status: 'rejected',
+        error_message: 'Horodatage webhook expiré ou absent (> 300s).',
+      });
+      return new Response('Timestamp expired or invalid', { status: 401 });
+    }
+
+    const signatureValid = await verifyHmacSha256(
+      saspayConfig.webhookSecret,
+      rawBody,
+      signature
+    );
+    if (!signatureValid) {
+      await adminClient.from('saspay_webhook_events').insert({
+        environment: saspayConfig.environment,
+        event_type: 'invalid_signature',
+        signature_valid: false,
+        processing_status: 'rejected',
+        error_message: 'Signature HMAC webhook invalide.',
+      });
+      return new Response('Invalid signature', { status: 401 });
+    }
+
+    const payload = JSON.parse(rawBody) as Record<string, unknown>;
+    const eventType = String(payload?.event ?? payload?.type ?? 'unknown');
+    const nestedData = (payload?.data ?? {}) as Record<string, unknown>;
+    const paymentId = String(nestedData?.id ?? nestedData?.payment_id ?? '');
+
+    if (eventType === 'webhook.test') {
+      await adminClient.from('saspay_webhook_events').insert({
+        environment: saspayConfig.environment,
+        event_type: 'webhook.test',
+        signature_valid: true,
+        processing_status: 'received',
+        payload_summary: { event: eventType },
+      });
+      return new Response(JSON.stringify({ received: true, environment: saspayConfig.environment }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const { data: tx } = await adminClient
+      .from('saspay_transactions')
+      .select('*')
+      .eq('saspay_payment_id', paymentId)
+      .maybeSingle();
+
+    if (!tx) {
+      await adminClient.from('saspay_webhook_events').insert({
+        environment: saspayConfig.environment,
+        event_type: eventType,
+        signature_valid: true,
+        processing_status: 'ignored',
+        payload_summary: { payment_id: paymentId, reason: 'transaction_not_found' },
+      });
+      return new Response(JSON.stringify({ received: true, matched: false }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    await adminClient
+      .from('saspay_transactions')
+      .update({ webhook_received_at: new Date().toISOString() })
+      .eq('id', tx.id);
+
+    // Garde anti-mélange Sandbox / Production
+    if ((tx.environment ?? 'sandbox') !== saspayConfig.environment) {
+      await adminClient.from('saspay_webhook_events').insert({
+        organization_id: tx.organization_id,
+        transaction_id: tx.id,
+        environment: saspayConfig.environment,
+        event_type: eventType,
+        signature_valid: true,
+        processing_status: 'rejected',
+        error_message: `Conflit environnement webhook (${saspayConfig.environment}) vs transaction (${tx.environment}).`,
+      });
+      return new Response(JSON.stringify({ received: true, rejected: 'environment_mismatch' }), {
+        status: 409,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    let processingStatus: 'received' | 'verified' | 'ignored' | 'rejected' | 'error' = 'received';
+    let errorMessage: string | null = null;
+
+    if (eventType === 'transaction.success' || eventType === 'payment.succeeded') {
+      if (saspayConfig.missingForVerify.length > 0) {
+        processingStatus = 'error';
+        errorMessage = `Re-vérification serveur requise mais incomplète : ${saspayConfig.missingForVerify.join(', ')}`;
+      } else {
+        const verifyTemplate = saspayConfig.verifyPath.startsWith('/')
+          ? saspayConfig.verifyPath
+          : `/${saspayConfig.verifyPath}`;
+        const resolvedVerifyPath = verifyTemplate.includes('{payment_id}')
+          ? verifyTemplate.replace('{payment_id}', encodeURIComponent(paymentId))
+          : `${verifyTemplate.replace(/\/+$/, '')}/${encodeURIComponent(paymentId)}`;
+
+        const verifyResp = await fetch(`${saspayConfig.apiBaseUrl}${resolvedVerifyPath}`, {
+          headers: { Authorization: `Bearer ${saspayConfig.secretKey}` },
+        });
+        const verifyJson = (await verifyResp.json().catch(() => ({}))) as Record<string, unknown>;
+        const verifyData = (verifyJson?.data ?? {}) as Record<string, unknown>;
+        const verifiedStatus = String(
+          verifyData?.status ?? verifyJson?.status ?? ''
+        ).toLowerCase();
+
+        if (
+          verifiedStatus === 'success' ||
+          verifiedStatus === 'succeeded' ||
+          verifiedStatus === 'completed'
+        ) {
+          await adminClient.rpc('confirm_saspay_subscription_payment', {
+            p_transaction_id: tx.id,
+            p_saspay_payment_id: paymentId,
+            p_raw_payload: verifyJson,
+          });
+          processingStatus = 'verified';
+        } else {
+          processingStatus = 'ignored';
+          errorMessage = `Statut vérifié côté SasPay non final : ${verifiedStatus || 'inconnu'}`;
+        }
+      }
+    } else if (eventType === 'transaction.failed' || eventType === 'transaction.cancelled') {
+      const nextStatus = eventType === 'transaction.failed' ? 'failed' : 'cancelled';
+      await adminClient
+        .from('saspay_transactions')
+        .update({
+          status: nextStatus,
+          provider_status: nextStatus,
+          raw_status_payload: payload,
+        })
+        .eq('id', tx.id);
+      processingStatus = 'verified';
+    }
+
+    await adminClient.from('saspay_webhook_events').insert({
+      organization_id: tx.organization_id,
+      transaction_id: tx.id,
+      environment: saspayConfig.environment,
+      event_type: eventType,
+      signature_valid: true,
+      processing_status: processingStatus,
+      payload_summary: {
+        payment_id: paymentId,
+        tx_status: tx.status,
+      },
+      error_message: errorMessage,
+    });
+
+    return new Response(
+      JSON.stringify({
+        received: true,
+        environment: saspayConfig.environment,
+        processing_status: processingStatus,
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  } catch (err) {
+    return new Response(
+      JSON.stringify({ error: err instanceof Error ? err.message : 'Erreur webhook.' }),
+      { status: 400, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+});
