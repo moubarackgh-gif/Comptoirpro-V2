@@ -387,22 +387,7 @@ export const AbonnementPage: React.FC = () => {
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-slate-800 mb-1.5">
-                    Opérateur Mobile Money
-                  </label>
-                  <select
-                    value={networkCode}
-                    onChange={(e) => setNetworkCode(e.target.value)}
-                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
-                  >
-                    {availableNetworks.map((net) => (
-                      <option key={net.code} value={net.code}>
-                        {net.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+
               </div>
 
               <InputField
