@@ -427,13 +427,13 @@ export const AbonnementPage: React.FC = () => {
                     >
                       <div>
                         <p className="text-sm font-semibold text-slate-900">
-                          {formatFCFA(tx.amount_fcfa)} · {tx.network_code}{' '}
+                          {formatFCFA(tx.amount_fcfa)}{' '}
                           <span className="text-xs font-normal text-slate-500">
                             ({tx.environment === 'production' && tx.is_sandbox === false ? 'PROD' : 'SANDBOX'})
                           </span>
                         </p>
                         <p className="text-xs text-slate-500">
-                          {tx.customer_phone} · {formatDateTimeFR(tx.created_at)}
+                          {tx.customer_phone ? `${tx.customer_phone} · ` : ''}{formatDateTimeFR(tx.created_at)}
                         </p>
                         {tx.last_error && (
                           <p className="text-xs text-red-700 mt-0.5">{tx.last_error}</p>
