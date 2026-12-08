@@ -133,6 +133,13 @@ Deno.serve(async (req: Request) => {
       const sessionData = (sessionJson?.data ?? sessionJson) as Record<string, unknown>;
       const sessionStatus = String(sessionData?.status ?? '').toUpperCase();
       if (sessionStatus !== 'PAID') {
+        const mappedStatus = sessionStatus === 'FAILED' ? 'failed' : sessionStatus === 'CANCELLED' || sessionStatus === 'EXPIRED' ? 'cancelled' : null;
+        if (mappedStatus) {
+          await adminClient.from('saspay_transactions').update({
+            status: mappedStatus,
+            provider_status: sessionStatus,
+          }).eq('id', tx.id).neq('status', 'success');
+        }
         return new Response(JSON.stringify({ verified: false, status: sessionStatus.toLowerCase() || 'pending', environment: saspayConfig.environment }), { status: 200, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
       }
       paymentId = String(sessionData?.transaction_id ?? '').trim();
