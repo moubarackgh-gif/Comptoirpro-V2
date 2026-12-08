@@ -116,6 +116,8 @@ Deno.serve(async (req: Request) => {
       .from('saspay_transactions')
       .select('*')
       .eq('idempotency_key', idempotencyKey)
+      .eq('organization_id', profile.organization_id)
+      .eq('environment', saspayConfig.environment)
       .maybeSingle();
 
     if (existingTx) {
