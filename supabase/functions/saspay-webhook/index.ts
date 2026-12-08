@@ -177,10 +177,16 @@ Deno.serve(async (req: Request) => {
           ? verifyTemplate.replace('{payment_id}', encodeURIComponent(paymentId))
           : `${verifyTemplate.replace(/\/+$/, '')}/${encodeURIComponent(paymentId)}`;
 
-        const verifyResp = await fetch(`${saspayConfig.apiBaseUrl}${resolvedVerifyPath}`, {
-          headers: { Authorization: `Bearer ${saspayConfig.secretKey}` },
-        });
-        const verifyJson = (await verifyResp.json().catch(() => ({}))) as Record<string, unknown>;
+        let verifyResp: Response;
+        let verifyJson: Record<string, unknown> = {};
+        try {
+          verifyResp = await fetch(`${saspayConfig.apiBaseUrl}${resolvedVerifyPath}`, {
+            headers: { Authorization: `Bearer ${saspayConfig.secretKey}` },
+          });
+          verifyJson = (await verifyResp.json().catch(() => ({}))) as Record<string, unknown>;
+        } catch {
+          return new Response(JSON.stringify({ error: 'Vérification SasPay temporairement indisponible ; nouvelle tentative demandée.' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+        }
         if (!verifyResp.ok) {
           return new Response(JSON.stringify({ error: 'Vérification SasPay temporairement indisponible.' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
         }
@@ -202,8 +208,13 @@ Deno.serve(async (req: Request) => {
           }
           processingStatus = 'verified';
         } else {
-          processingStatus = 'ignored';
-          errorMessage = `Statut vérifié côté SasPay non final : ${verifiedStatus || 'inconnu'}`;
+          // Un événement SUCCESS dont l'API de vérification n'est pas encore finale
+          // doit être rejoué par SasPay, pas acquitté définitivement.
+          return new Response(JSON.stringify({
+            received: true,
+            retry: true,
+            verified_status: verifiedStatus || 'unknown',
+          }), { status: 503, headers: { 'Content-Type': 'application/json' } });
         }
       }
     } else if (eventType === 'transaction.failed' || eventType === 'transaction.cancelled') {
