@@ -97,6 +97,15 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    // Ne jamais vérifier une transaction avec la clé d'un autre environnement.
+    if ((tx.environment ?? 'sandbox') !== saspayConfig.environment) {
+      return new Response(JSON.stringify({
+        verified: false,
+        status: 'environment_mismatch',
+        error: 'Cette transaction appartient à un autre environnement SasPay.',
+      }), { status: 409, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+    }
+
     // Garde anti-mélange d'environnements Sandbox / Production
     if ((tx.environment ?? 'sandbox') !== saspayConfig.environment) {
       return new Response(
