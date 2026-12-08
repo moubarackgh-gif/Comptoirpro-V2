@@ -212,7 +212,8 @@ Deno.serve(async (req: Request) => {
           provider_status: nextStatus,
           raw_status_payload: payload,
         })
-        .eq('id', tx.id);
+        .eq('id', tx.id)
+        .neq('status', 'success');
       processingStatus = 'verified';
     }
 
