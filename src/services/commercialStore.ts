@@ -2446,8 +2446,7 @@ export async function initiateSasPaySubscriptionPayment(params: {
   const { data, error } = await supabase.functions.invoke('saspay-initiate', {
     body: {
       country_code: params.countryCode,
-      network_code: params.networkCode,
-      customer_phone: params.customerPhone,
+      customer_phone: params.customerPhone.trim() || null,
       idempotency_key: makeUuid(),
     },
   });
