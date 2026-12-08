@@ -34,9 +34,11 @@ export function resolveSasPayServerConfig(): SasPayServerConfig {
   const environment: SasPayServerEnvironment = isProd ? 'production' : 'sandbox';
   const isSandbox = environment === 'sandbox';
 
-  const apiBaseUrl = isProd
-    ? 'https://api.saspay.me/api/v1'
-    : 'https://sandbox-api.saspay.me/api/v1';
+  const apiBaseUrl = (
+    isProd
+      ? Deno.env.get('SASPAY_PROD_API_BASE_URL')
+      : Deno.env.get('SASPAY_SANDBOX_API_BASE_URL')
+  )?.trim().replace(/\\/+$/, '') || (isProd ? 'https://api.saspay.me/api/v1' : 'https://sandbox-api.saspay.me/api/v1');
 
   const secretKey = (
     isProd
@@ -51,8 +53,8 @@ export function resolveSasPayServerConfig(): SasPayServerConfig {
   )?.trim() ?? '';
 
   // Aucune route propriétaire SasPay n'est codée en dur sans confirmation officielle
-  const initiatePath = '/checkout-sessions/';
-  const verifyPath = '/payments/{payment_id}/verify/';
+  const initiatePath = (Deno.env.get('SASPAY_INITIATE_PATH') ?? '/checkout-sessions/').trim();
+  const verifyPath = (Deno.env.get('SASPAY_VERIFY_PATH') ?? '/payments/{payment_id}/verify/').trim();
   const webhookSignatureHeader = (
     Deno.env.get('SASPAY_WEBHOOK_SIGNATURE_HEADER') ?? 'X-Webhook-Signature'
   ).trim();
