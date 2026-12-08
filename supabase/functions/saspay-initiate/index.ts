@@ -130,6 +130,33 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    // Reprendre une session ouverte au lieu de créer un second checkout facturable.
+    const { data: pendingTx } = await adminClient
+      .from('saspay_transactions')
+      .select('*')
+      .eq('organization_id', profile.organization_id)
+      .eq('environment', saspayConfig.environment)
+      .in('status', ['initiated', 'pending'])
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (pendingTx) {
+      if (pendingTx.checkout_url) {
+        return new Response(JSON.stringify({
+          transaction: pendingTx,
+          checkout_url: pendingTx.checkout_url,
+          duplicate: true,
+          resumed: true,
+          environment: saspayConfig.environment,
+        }), { status: 200, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({
+        error: 'Une demande de paiement est déjà en cours de préparation. Réessayez dans une minute.',
+        transaction_id: pendingTx.id,
+      }), { status: 409, headers: { ...saspayCorsHeaders, 'Content-Type': 'application/json' } });
+    }
+
     const { data: createdTx, error: insertErr } = await adminClient
       .from('saspay_transactions')
       .insert({
