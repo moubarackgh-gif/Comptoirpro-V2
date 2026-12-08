@@ -2411,6 +2411,7 @@ export async function initiateSasPaySubscriptionPayment(params: {
   environment?: 'sandbox' | 'production';
   missingConfig?: string[];
   message: string;
+  checkoutUrl?: string;
 }> {
   const supabase = getSupabaseClient();
   if (!supabase || !isSupabaseConfigured) {
@@ -2466,10 +2467,11 @@ export async function initiateSasPaySubscriptionPayment(params: {
   return {
     transaction: data.transaction as SasPayTransaction,
     environment: data.environment ?? 'sandbox',
+    checkoutUrl: typeof data.checkout_url === 'string' ? data.checkout_url : (typeof data.transaction?.checkout_url === 'string' ? data.transaction.checkout_url : undefined),
     message:
       data.environment === 'sandbox'
-        ? 'Demande de test SANDBOX initiée (aucun débit réel).'
-        : 'Demande de paiement Mobile Money envoyée sur le téléphone.',
+        ? 'Session de paiement SANDBOX créée. Aucun débit réel ne sera effectué.'
+        : 'Session de paiement SasPay créée. Finalisez le paiement sur la page sécurisée.',
   };
 }
 
