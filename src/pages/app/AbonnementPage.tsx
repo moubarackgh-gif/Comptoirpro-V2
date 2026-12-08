@@ -160,6 +160,12 @@ export const AbonnementPage: React.FC = () => {
       if (res.missingConfig) setMissingConfigItems(res.missingConfig);
       if (res.configurationRequired) {
         setConfigPendingNotice(res.message);
+      } else if (res.checkoutUrl) {
+        if (!/^https:\/\//i.test(res.checkoutUrl)) {
+          throw new Error('Lien de paiement non sécurisé refusé.');
+        }
+        window.location.assign(res.checkoutUrl);
+        return;
       } else {
         setActionInfo(res.message);
         await reload(true);
