@@ -53,8 +53,8 @@ export function resolveSasPayServerConfig(): SasPayServerConfig {
   )?.trim() ?? '';
 
   // Aucune route propriétaire SasPay n'est codée en dur sans confirmation officielle
-  const initiatePath = (Deno.env.get('SASPAY_INITIATE_PATH') ?? '').trim();
-  const verifyPath = (Deno.env.get('SASPAY_VERIFY_PATH') ?? '').trim();
+  const initiatePath = (Deno.env.get('SASPAY_INITIATE_PATH') ?? '/checkout-sessions/').trim();
+  const verifyPath = (Deno.env.get('SASPAY_VERIFY_PATH') ?? '/payments/{payment_id}/verify/').trim();
   const webhookSignatureHeader = (
     Deno.env.get('SASPAY_WEBHOOK_SIGNATURE_HEADER') ?? 'X-Webhook-Signature'
   ).trim();
