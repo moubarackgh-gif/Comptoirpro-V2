@@ -77,7 +77,7 @@ Deno.serve(async (req: Request) => {
 
     const signatureValid = await verifyHmacSha256(
       saspayConfig.webhookSecret,
-      rawBody,
+      `${timestampHeader}.${rawBody}`,
       signature
     );
     if (!signatureValid) {
@@ -92,7 +92,15 @@ Deno.serve(async (req: Request) => {
     }
 
     const payload = JSON.parse(rawBody) as Record<string, unknown>;
-    const eventType = String(payload?.event ?? payload?.type ?? 'unknown');
+    const eventType = String(payload?.event ?? 'unknown');
+    const headerEvent = req.headers.get('X-Webhook-Event');
+    if (headerEvent && headerEvent !== eventType) {
+      return new Response('Webhook event header mismatch', { status: 400 });
+    }
+    if (!['transaction.created', 'transaction.success', 'transaction.failed', 'transaction.cancelled'].includes(eventType)) {
+      await adminClient.from('saspay_webhook_events').insert({ environment: saspayConfig.environment, event_type: eventType, signature_valid: true, processing_status: 'ignored', payload_summary: { reason: 'unsupported_event' } });
+      return new Response(JSON.stringify({ received: true, ignored: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
     const nestedData = (payload?.data ?? {}) as Record<string, unknown>;
     const paymentId = String(nestedData?.id ?? nestedData?.payment_id ?? '');
 
@@ -124,8 +132,8 @@ Deno.serve(async (req: Request) => {
         processing_status: 'ignored',
         payload_summary: { payment_id: paymentId, reason: 'transaction_not_found' },
       });
-      return new Response(JSON.stringify({ received: true, matched: false }), {
-        status: 200,
+      return new Response(JSON.stringify({ received: true, matched: false, retry: true }), {
+        status: 503,
         headers: { 'Content-Type': 'application/json' },
       });
     }
@@ -155,7 +163,7 @@ Deno.serve(async (req: Request) => {
     let processingStatus: 'received' | 'verified' | 'ignored' | 'rejected' | 'error' = 'received';
     let errorMessage: string | null = null;
 
-    if (eventType === 'transaction.success' || eventType === 'payment.succeeded') {
+    if (eventType === 'transaction.success') {
       if (saspayConfig.missingForVerify.length > 0) {
         processingStatus = 'error';
         errorMessage = `Re-vérification serveur requise mais incomplète : ${saspayConfig.missingForVerify.join(', ')}`;
@@ -171,17 +179,15 @@ Deno.serve(async (req: Request) => {
           headers: { Authorization: `Bearer ${saspayConfig.secretKey}` },
         });
         const verifyJson = (await verifyResp.json().catch(() => ({}))) as Record<string, unknown>;
-        const verifyData = (verifyJson?.data ?? {}) as Record<string, unknown>;
-        const verifiedStatus = String(
-          verifyData?.status ?? verifyJson?.status ?? ''
-        ).toLowerCase();
+        const verifyData = (verifyJson?.data ?? verifyJson) as Record<string, unknown>;
+        const verifiedStatus = String(verifyData?.status ?? verifyJson?.status ?? '').toLowerCase();
 
         if (
           verifiedStatus === 'success' ||
           verifiedStatus === 'succeeded' ||
           verifiedStatus === 'completed'
         ) {
-          await adminClient.rpc('confirm_saspay_subscription_payment', {
+          await adminClient.rpc('confirm_saspay_subscription_payment_verified', {
             p_transaction_id: tx.id,
             p_saspay_payment_id: paymentId,
             p_raw_payload: verifyJson,
