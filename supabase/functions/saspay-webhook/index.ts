@@ -104,7 +104,7 @@ Deno.serve(async (req: Request) => {
     const nestedData = (payload?.data ?? {}) as Record<string, unknown>;
     const paymentId = String(nestedData?.id ?? nestedData?.payment_id ?? '');
 
-    if (eventType === 'webhook.test') {
+    if (eventType === 'webhook.test' || eventType === 'transaction.created') {
       await adminClient.from('saspay_webhook_events').insert({
         environment: saspayConfig.environment,
         event_type: 'webhook.test',
