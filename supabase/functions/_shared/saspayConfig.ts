@@ -38,7 +38,7 @@ export function resolveSasPayServerConfig(): SasPayServerConfig {
     isProd
       ? Deno.env.get('SASPAY_PROD_API_BASE_URL')
       : Deno.env.get('SASPAY_SANDBOX_API_BASE_URL')
-  )?.trim().replace(/\\/+$/, '') || (isProd ? 'https://api.saspay.me/api/v1' : 'https://sandbox-api.saspay.me/api/v1');
+  )?.trim().replace(/\/+$/, '') || (isProd ? 'https://api.saspay.me/api/v1' : 'https://sandbox-api.saspay.me/api/v1');
 
   const secretKey = (
     isProd
