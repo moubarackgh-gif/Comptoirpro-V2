@@ -142,10 +142,6 @@ export const AbonnementPage: React.FC = () => {
 
   const handleInitiatePayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (phone.trim().length < 6) {
-      setActionError('Saisissez un numéro Mobile Money valide.');
-      return;
-    }
     setBusy(true);
     setActionError(null);
     setActionInfo(null);
@@ -366,7 +362,7 @@ export const AbonnementPage: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <CreditCard className="w-4 h-4 text-teal-800" aria-hidden="true" />
                   <h3 className="font-display text-base font-bold text-slate-900">
-                    Renouveler par Mobile Money (SasPay)
+                    Paiement sécurisé par SasPay
                   </h3>
                 </div>
                 <SemanticStatusText
@@ -410,11 +406,10 @@ export const AbonnementPage: React.FC = () => {
               </div>
 
               <InputField
-                label="Numéro Mobile Money du payeur"
+                label="Numéro Mobile Money (facultatif)"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="Ex. +229 97 00 00 00"
-                required
               />
 
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between text-sm">
@@ -425,7 +420,7 @@ export const AbonnementPage: React.FC = () => {
               </div>
 
               <Button type="submit" fullWidth loading={busy}>
-                Initier le paiement ({formatFCFA(quote.monthlyPriceFcfa)})
+                Continuer vers SasPay ({formatFCFA(quote.monthlyPriceFcfa)})
               </Button>
             </form>
 
