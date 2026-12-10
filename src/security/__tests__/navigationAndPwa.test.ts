@@ -326,3 +326,52 @@ test('Configuration Android WebView / PWA: viewport verrouillé, dvh, safe-areas
     );
   }
 });
+
+test('Page de connexion: masque Configuration et affiche le pied de page centré et structuré', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { MemoryRouter } = await import('react-router-dom');
+  const { AuthLayout } = await import('../../layouts/AuthLayout.tsx');
+  const { LoginPage } = await import('../../pages/auth/LoginPage.tsx');
+  const { AuthProvider } = await import('../../contexts/AuthContext.tsx');
+
+  const loginHtml = renderToStaticMarkup(
+    React.createElement(
+      AuthProvider,
+      null,
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ['/connexion'] },
+        React.createElement(LoginPage)
+      )
+    )
+  );
+
+  // Bouton/lien "Configuration" absent en haut et en bas sur /connexion
+  assert.equal(loginHtml.includes('>Configuration<'), false);
+  // Formulaire et liens conservés intacts
+  assert.ok(loginHtml.includes('Mot de passe oublié ?'));
+  assert.ok(loginHtml.includes('Se connecter'));
+  assert.ok(loginHtml.includes('Créer un compte entreprise'));
+  // Pied de page centré et hiérarchisé
+  assert.ok(loginHtml.includes('COMPTOIRPRO'));
+  assert.ok(loginHtml.includes('Gestion professionnelle des établissements'));
+  assert.ok(loginHtml.includes('Édité par Moubarack Gh.'));
+  assert.ok(loginHtml.includes('Devise : FCFA (XOF)'));
+  assert.ok(loginHtml.includes('Espace professionnel réservé aux équipes des établissements.'));
+
+  // Sur les autres pages d'authentification (ex: /inscription), Configuration reste accessible
+  const registerLayoutHtml = renderToStaticMarkup(
+    React.createElement(
+      MemoryRouter,
+      { initialEntries: ['/inscription'] },
+      React.createElement(AuthLayout, {
+        title: 'Inscription',
+        subtitle: 'Test',
+        children: React.createElement('div', null, 'Contenu'),
+      })
+    )
+  );
+  assert.ok(registerLayoutHtml.includes('>Configuration<'));
+});
+

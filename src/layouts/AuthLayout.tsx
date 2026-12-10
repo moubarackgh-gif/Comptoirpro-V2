@@ -6,11 +6,19 @@ import { BrandMark } from '../components/ui/BrandMark';
 interface AuthLayoutProps {
   title: string;
   subtitle: string;
+  hideConfigurationLink?: boolean;
   children: React.ReactNode;
 }
 
-export const AuthLayout: React.FC<AuthLayoutProps> = ({ title, subtitle, children }) => {
+export const AuthLayout: React.FC<AuthLayoutProps> = ({
+  title,
+  subtitle,
+  hideConfigurationLink = false,
+  children,
+}) => {
   const location = useLocation();
+  const showConfigurationLink =
+    !hideConfigurationLink && location.pathname !== '/connexion';
 
   const navLinkClass = (path: string) =>
     `text-sm font-medium whitespace-nowrap shrink-0 transition-colors py-1 ${
@@ -39,9 +47,11 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ title, subtitle, childre
             <Link to="/mot-de-passe-oublie" className={navLinkClass('/mot-de-passe-oublie')}>
               Mot de passe
             </Link>
-            <Link to="/configuration" className={navLinkClass('/configuration')}>
-              Configuration
-            </Link>
+            {showConfigurationLink && (
+              <Link to="/configuration" className={navLinkClass('/configuration')}>
+                Configuration
+              </Link>
+            )}
           </nav>
 
           <div className="flex items-center gap-3 shrink-0">
@@ -56,7 +66,7 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ title, subtitle, childre
         </div>
       </header>
 
-      <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 sm:py-12">
+      <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-5 sm:py-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
           <section className="hidden lg:block lg:col-span-5 pt-4 space-y-6">
             <div>
@@ -108,27 +118,47 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ title, subtitle, childre
               {children}
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-4 md:hidden text-xs text-slate-600">
-              <Link to="/connexion" className="py-2 px-1 underline-offset-4 hover:underline">
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-3 md:hidden text-xs text-slate-600">
+              <Link to="/connexion" className="py-1.5 px-1 underline-offset-4 hover:underline">
                 Connexion
               </Link>
               <span aria-hidden="true">·</span>
-              <Link to="/inscription" className="py-2 px-1 underline-offset-4 hover:underline">
+              <Link to="/inscription" className="py-1.5 px-1 underline-offset-4 hover:underline">
                 Inscrire un établissement
               </Link>
-              <span aria-hidden="true">·</span>
-              <Link to="/configuration" className="py-2 px-1 underline-offset-4 hover:underline">
-                Configuration
-              </Link>
+              {showConfigurationLink && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <Link
+                    to="/configuration"
+                    className="py-1.5 px-1 underline-offset-4 hover:underline"
+                  >
+                    Configuration
+                  </Link>
+                </>
+              )}
             </div>
           </section>
         </div>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-4 px-4 sm:px-6 mobile-bottom-nav-safe">
-        <div className="mx-auto max-w-6xl flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-          <span>COMPTOIRPRO — Édité par Moubarack Gh.</span>
-          <span>Devise FCFA (XOF) · Espace professionnel réservé aux équipes</span>
+      <footer className="border-t border-slate-200 bg-white py-5 px-4 sm:px-6 mobile-bottom-nav-safe">
+        <div className="mx-auto max-w-6xl flex flex-col items-center text-center">
+          <p className="font-display text-sm font-bold tracking-wide text-slate-900">
+            COMPTOIRPRO
+          </p>
+          <p className="mt-0.5 text-[13px] font-medium text-slate-600">
+            Gestion professionnelle des établissements
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            Édité par Moubarack Gh.
+          </p>
+          <div className="mt-2.5 pt-2.5 border-t border-slate-100 w-full max-w-sm space-y-0.5 text-xs text-slate-500">
+            <p className="font-medium text-slate-600">Devise : FCFA (XOF)</p>
+            <p className="leading-relaxed">
+              Espace professionnel réservé aux équipes des établissements.
+            </p>
+          </div>
         </div>
       </footer>
     </div>
