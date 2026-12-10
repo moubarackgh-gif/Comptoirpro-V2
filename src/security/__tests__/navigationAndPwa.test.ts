@@ -327,51 +327,111 @@ test('Configuration Android WebView / PWA: viewport verrouillé, dvh, safe-areas
   }
 });
 
-test('Page de connexion: masque Configuration et affiche le pied de page centré et structuré', async () => {
+test('Pages publiques d’authentification: suppriment le lien Configuration sur toutes les routes publiques tout en préservant le pied de page et la navigation', async () => {
   const React = (await import('react')).default;
   const { renderToStaticMarkup } = await import('react-dom/server');
   const { MemoryRouter } = await import('react-router-dom');
   const { AuthLayout } = await import('../../layouts/AuthLayout.tsx');
   const { LoginPage } = await import('../../pages/auth/LoginPage.tsx');
+  const { RegisterOrgPage } = await import('../../pages/auth/RegisterOrgPage.tsx');
+  const { ForgotPasswordPage } = await import('../../pages/auth/ForgotPasswordPage.tsx');
+  const { ResetPasswordPage } = await import('../../pages/auth/ResetPasswordPage.tsx');
   const { AuthProvider } = await import('../../contexts/AuthContext.tsx');
 
-  const loginHtml = renderToStaticMarkup(
-    React.createElement(
-      AuthProvider,
-      null,
+  const renderPublic = (route: string, element: React.ReactElement) =>
+    renderToStaticMarkup(
+      React.createElement(
+        AuthProvider,
+        null,
+        React.createElement(MemoryRouter, { initialEntries: [route] }, element)
+      )
+    );
+
+  const publicRoutes = [
+    '/connexion',
+    '/inscription',
+    '/mot-de-passe-oublie',
+    '/reinitialiser-mot-de-passe',
+    '/en-attente',
+    '/super-admin/mfa',
+  ];
+
+  // 1. Vérifier que le composant partagé AuthLayout (en-tête + liens bas mobile + pied de page)
+  // ne contient plus aucun lien « Configuration » sur aucune des routes publiques.
+  for (const route of publicRoutes) {
+    const layoutHtml = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
-        { initialEntries: ['/connexion'] },
-        React.createElement(LoginPage)
+        { initialEntries: [route] },
+        React.createElement(AuthLayout, {
+          title: 'Titre',
+          subtitle: 'Sous-titre',
+          children: React.createElement('div', null, 'Contenu'),
+        })
       )
-    )
-  );
+    );
+    assert.equal(
+      layoutHtml.includes('>Configuration<'),
+      false,
+      `Le lien Configuration ne doit plus apparaître dans AuthLayout sur ${route}`
+    );
+    assert.equal(
+      layoutHtml.includes('href="/configuration"'),
+      false,
+      `Aucun lien href="/configuration" ne doit apparaître dans AuthLayout sur ${route}`
+    );
+    assert.ok(layoutHtml.includes('href="/connexion"'), `Lien /connexion manquant sur ${route}`);
+    assert.ok(layoutHtml.includes('href="/inscription"'), `Lien /inscription manquant sur ${route}`);
+    assert.ok(layoutHtml.includes('COMPTOIRPRO'));
+    assert.ok(layoutHtml.includes('Gestion professionnelle des établissements'));
+    assert.ok(layoutHtml.includes('Édité par Moubarack Gh.'));
+    assert.ok(layoutHtml.includes('Devise : FCFA (XOF)'));
+    assert.ok(
+      layoutHtml.includes('Espace professionnel réservé aux équipes des établissements.')
+    );
+  }
 
-  // Bouton/lien "Configuration" absent en haut et en bas sur /connexion
-  assert.equal(loginHtml.includes('>Configuration<'), false);
-  // Formulaire et liens conservés intacts
+  // 2. Vérifier le rendu complet des pages publiques
+  const pages = [
+    { route: '/connexion', html: renderPublic('/connexion', React.createElement(LoginPage)) },
+    {
+      route: '/inscription',
+      html: renderPublic('/inscription', React.createElement(RegisterOrgPage)),
+    },
+    {
+      route: '/mot-de-passe-oublie',
+      html: renderPublic('/mot-de-passe-oublie', React.createElement(ForgotPasswordPage)),
+    },
+    {
+      route: '/reinitialiser-mot-de-passe',
+      html: renderPublic('/reinitialiser-mot-de-passe', React.createElement(ResetPasswordPage)),
+    },
+  ];
+
+  for (const { route, html } of pages) {
+    assert.equal(
+      html.includes('>Configuration<'),
+      false,
+      `Le lien Configuration ne doit plus apparaître sur ${route}`
+    );
+  }
+
+  // Vérifications spécifiques sur /connexion et /inscription
+  const loginHtml = pages[0].html;
   assert.ok(loginHtml.includes('Mot de passe oublié ?'));
   assert.ok(loginHtml.includes('Se connecter'));
   assert.ok(loginHtml.includes('Créer un compte entreprise'));
-  // Pied de page centré et hiérarchisé
-  assert.ok(loginHtml.includes('COMPTOIRPRO'));
-  assert.ok(loginHtml.includes('Gestion professionnelle des établissements'));
-  assert.ok(loginHtml.includes('Édité par Moubarack Gh.'));
-  assert.ok(loginHtml.includes('Devise : FCFA (XOF)'));
-  assert.ok(loginHtml.includes('Espace professionnel réservé aux équipes des établissements.'));
 
-  // Sur les autres pages d'authentification (ex: /inscription), Configuration reste accessible
-  const registerLayoutHtml = renderToStaticMarkup(
-    React.createElement(
-      MemoryRouter,
-      { initialEntries: ['/inscription'] },
-      React.createElement(AuthLayout, {
-        title: 'Inscription',
-        subtitle: 'Test',
-        children: React.createElement('div', null, 'Contenu'),
-      })
-    )
-  );
-  assert.ok(registerLayoutHtml.includes('>Configuration<'));
+  const registerHtml = pages[1].html;
+  assert.equal(registerHtml.includes('href="/configuration"'), false);
+  assert.ok(registerHtml.includes('Inscrire votre établissement'));
+  assert.ok(registerHtml.includes('Soumettre l’inscription de l’établissement'));
+  assert.ok(registerHtml.includes('Déjà inscrit ?'));
+
+  // La route interne /configuration et SetupGuidePage restent préservées dans App.tsx
+  const appSrc = readProjectFile('src/App.tsx');
+  assert.ok(appSrc.includes('path="/configuration"'));
+  assert.ok(appSrc.includes('SetupGuidePage'));
 });
+
 

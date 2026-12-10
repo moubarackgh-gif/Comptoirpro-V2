@@ -6,19 +6,15 @@ import { BrandMark } from '../components/ui/BrandMark';
 interface AuthLayoutProps {
   title: string;
   subtitle: string;
-  hideConfigurationLink?: boolean;
   children: React.ReactNode;
 }
 
 export const AuthLayout: React.FC<AuthLayoutProps> = ({
   title,
   subtitle,
-  hideConfigurationLink = false,
   children,
 }) => {
   const location = useLocation();
-  const showConfigurationLink =
-    !hideConfigurationLink && location.pathname !== '/connexion';
 
   const navLinkClass = (path: string) =>
     `text-sm font-medium whitespace-nowrap shrink-0 transition-colors py-1 ${
@@ -47,11 +43,6 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
             <Link to="/mot-de-passe-oublie" className={navLinkClass('/mot-de-passe-oublie')}>
               Mot de passe
             </Link>
-            {showConfigurationLink && (
-              <Link to="/configuration" className={navLinkClass('/configuration')}>
-                Configuration
-              </Link>
-            )}
           </nav>
 
           <div className="flex items-center gap-3 shrink-0">
@@ -126,17 +117,6 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
               <Link to="/inscription" className="py-1.5 px-1 underline-offset-4 hover:underline">
                 Inscrire un établissement
               </Link>
-              {showConfigurationLink && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <Link
-                    to="/configuration"
-                    className="py-1.5 px-1 underline-offset-4 hover:underline"
-                  >
-                    Configuration
-                  </Link>
-                </>
-              )}
             </div>
           </section>
         </div>

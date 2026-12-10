@@ -89,7 +89,6 @@ export const LoginPage: React.FC = () => {
     <AuthLayout
       title="Connexion à votre espace"
       subtitle="Connectez-vous avec votre adresse e-mail professionnelle et votre mot de passe."
-      hideConfigurationLink
     >
       <div className="space-y-5">
         {!configured && (
