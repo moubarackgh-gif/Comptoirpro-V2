@@ -498,7 +498,7 @@ export const BarModuleShell: React.FC = () => {
                             className="w-full min-h-[172px] p-3 flex flex-col text-left transition-colors active:bg-teal-50 disabled:opacity-55"
                           >
                             {prod.image_url && (
-                              <ProductCatalogImage imageUrl={prod.image_url} className="mb-2 h-16 w-full rounded-lg" />
+                              <ProductCatalogImage imageUrl={prod.image_url} className="mb-2 h-16 w-16 mx-auto rounded-lg" />
                             )}
                             <div className="w-full flex items-center justify-between gap-1.5">
                               <span className="max-w-[48%] truncate rounded-lg bg-teal-50 px-2 py-1 text-[10px] font-semibold text-teal-800">
@@ -739,6 +739,7 @@ export const BarModuleShell: React.FC = () => {
                           || (item.category === 'Jus' && /jus/i.test(candidate.name))
                           || (item.category === 'Vins' && /vin/i.test(candidate.name))
                           || (item.category === 'Énergie' && /[eé]nergie/i.test(candidate.name))
+                          || (item.category === 'Boissons maltées' && /malt/i.test(candidate.name))
                         );
                         if (category) setProdCatId(category.id);
                         playUiClickSound();
@@ -757,8 +758,8 @@ export const BarModuleShell: React.FC = () => {
                     <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
                       <ProductCatalogImage imageUrl={selectedImageUrl} className="h-16 w-16 rounded-lg" />
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-slate-800">Visuel prêt pour la vente</p>
-                        <p className="text-xs text-slate-500">Image commune du catalogue, sans copie dans Supabase.</p>
+                        <p className="text-sm font-semibold text-slate-800">Visuel indicatif pour la vente</p>
+                        <p className="text-xs text-slate-500">Image illustrative commune, hébergée avec l’application.</p>
                       </div>
                     </div>
                   ) : (
