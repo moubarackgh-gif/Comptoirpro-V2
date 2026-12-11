@@ -454,10 +454,16 @@ export const BarModuleShell: React.FC = () => {
                       const low = isLowStock(prod);
                       const out = prod.stock_quantity_units <= 0 || prod.is_out_of_stock;
                       const categoryName = barCategories.find((cat) => cat.id === prod.category_id)?.name ?? 'Autre';
+                      const selectedQuantity = cart
+                        .filter((line) => line.product.id === prod.id)
+                        .reduce(
+                          (sum, line) => sum + (line.unitType === 'crate' ? line.quantity * prod.bottles_per_crate : line.quantity),
+                          0
+                        );
                       return (
                         <div
                           key={prod.id}
-                          className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs"
+                          className={`min-w-0 overflow-hidden rounded-2xl border-2 bg-white shadow-xs transition-colors ${selectedQuantity > 0 ? 'border-teal-500 shadow-teal-900/10' : 'border-slate-200'}`}
                         >
                           <button
                             type="button"
@@ -478,7 +484,13 @@ export const BarModuleShell: React.FC = () => {
                               {prod.name}
                             </span>
                             <span className="w-full border-t border-slate-100 pt-2 flex items-center justify-between gap-1">
-                              <span className="text-[11px] text-slate-500">+ Ajouter</span>
+                              {selectedQuantity > 0 ? (
+                                <span className="inline-flex min-w-10 h-8 items-center justify-center rounded-lg bg-emerald-500 px-2 text-sm font-extrabold text-slate-950 tabular-nums">
+                                  ×{selectedQuantity}
+                                </span>
+                              ) : (
+                                <span className="text-[11px] text-slate-500">+ Ajouter</span>
+                              )}
                               <span className="text-sm sm:text-base font-bold text-teal-700 tabular-nums whitespace-nowrap">
                                 {formatFCFA(prod.sale_price_unit_fcfa)}
                               </span>
