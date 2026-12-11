@@ -31,6 +31,7 @@ import {
 import type { BarSale, PaymentMethod, Product } from '../../types/commercial';
 import { BusinessModule, UserRole } from '../../types/domain';
 import { formatDateTimeFR, formatFCFA } from '../../utils/formatters';
+import { playUiClickSound } from '../../utils/uiSound';
 
 type BarTab = 'pos' | 'products' | 'history';
 
@@ -148,6 +149,7 @@ export const BarModuleShell: React.FC = () => {
       return;
     }
     setActionError(null);
+    playUiClickSound();
     setCart((prev) => {
       const idx = prev.findIndex(
         (l) => l.product.id === product.id && l.unitType === unitType
@@ -424,7 +426,7 @@ export const BarModuleShell: React.FC = () => {
                 <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-none">
                   <button
                     type="button"
-                    onClick={() => setSelectedCat('all')}
+                    onClick={() => { setSelectedCat('all'); playUiClickSound(); }}
                     className={`shrink-0 min-h-[44px] rounded-xl px-5 text-sm font-semibold transition-colors ${selectedCat === 'all' ? 'bg-teal-600 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-700'}`}
                   >
                     Tout
@@ -433,7 +435,7 @@ export const BarModuleShell: React.FC = () => {
                     <button
                       key={cat.id}
                       type="button"
-                      onClick={() => setSelectedCat(cat.id)}
+                      onClick={() => { setSelectedCat(cat.id); playUiClickSound(); }}
                       className={`shrink-0 min-h-[44px] rounded-xl px-5 text-sm font-semibold transition-colors ${selectedCat === cat.id ? 'bg-teal-600 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-700'}`}
                     >
                       {cat.name}
@@ -558,7 +560,7 @@ export const BarModuleShell: React.FC = () => {
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     {PAYMENT_OPTIONS.map((opt) => (
-                      <button key={opt.id} type="button" onClick={() => setPaymentMethod(opt.id)} className={['min-h-[44px] rounded-xl border px-3 text-xs font-semibold transition-colors', paymentMethod === opt.id ? 'border-teal-700 bg-teal-50 text-teal-900' : 'border-slate-200 bg-white text-slate-700'].join(' ')}>
+                      <button key={opt.id} type="button" onClick={() => { setPaymentMethod(opt.id); playUiClickSound(); }} className={['min-h-[44px] rounded-xl border px-3 text-xs font-semibold transition-colors', paymentMethod === opt.id ? 'border-teal-700 bg-teal-50 text-teal-900' : 'border-slate-200 bg-white text-slate-700'].join(' ')}>
                         {opt.label}
                       </button>
                     ))}
@@ -644,7 +646,7 @@ export const BarModuleShell: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setCartOpen((open) => !open)}
+                onClick={() => { setCartOpen((open) => !open); playUiClickSound(); }}
                 className="lg:hidden fixed inset-x-3 bottom-20 z-40 min-h-[64px] rounded-2xl bg-teal-600 px-4 text-white shadow-lg shadow-teal-900/20 flex items-center justify-between gap-3"
               >
                 <span className="flex items-center gap-2 min-w-0">
