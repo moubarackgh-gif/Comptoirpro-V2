@@ -14,7 +14,7 @@ const commons = (file: string, width = 360) =>
  * Les formats d'une même bouteille réutilisent la même URL ; aucune copie d'image en base.
  */
 export const BEVERAGE_CATALOG: BeverageCatalogItem[] = [
-  { id: 'beaufort-50', name: 'Beaufort Lager 50cl', category: 'Bières', image_url: null },
+  { id: 'beaufort-50', name: 'Beaufort Lager 50cl', category: 'Bières', image_url: commons('Beaufort_bierre.png') },
   { id: 'beninoise-33', name: 'La Béninoise 33cl', category: 'Bières', image_url: commons('Bière_La_Béninoise.jpg') },
   { id: 'beninoise-65', name: 'La Béninoise 65cl', category: 'Bières', image_url: commons('Bière_La_Béninoise.jpg') },
   { id: 'beninoise-kankpe-65', name: 'La Béninoise Kankpé 65cl', category: 'Bières', image_url: null },
@@ -38,6 +38,7 @@ export const BEVERAGE_CATALOG: BeverageCatalogItem[] = [
   { id: 'energy-drink-25', name: 'Boisson énergisante 25cl', category: 'Énergie', image_url: null },
   { id: 'vin-rouge', name: 'Vin rouge', category: 'Vins', image_url: null },
   { id: 'vin-rose', name: 'Vin rosé', category: 'Vins', image_url: null },
+  { id: 'tchakpalo', name: 'Tchakpalo', category: 'Boissons traditionnelles', image_url: commons('Tchakpalo.jpg') },
 ];
 
 export function findBeverageCatalogItem(id: string) {
