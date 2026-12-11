@@ -135,6 +135,18 @@ export const BarModuleShell: React.FC = () => {
   );
 
   const addToCart = (product: Product, unitType: 'unit' | 'crate') => {
+    const alreadyReserved = cart
+      .filter((line) => line.product.id === product.id)
+      .reduce(
+        (sum, line) =>
+          sum + (line.unitType === 'crate' ? line.quantity * product.bottles_per_crate : line.quantity),
+        0
+      );
+    const unitsToAdd = unitType === 'crate' ? product.bottles_per_crate : 1;
+    if (alreadyReserved + unitsToAdd > product.stock_quantity_units) {
+      setActionError(`Stock insuffisant pour ajouter « ${product.name} » au ticket.`);
+      return;
+    }
     setActionError(null);
     setCart((prev) => {
       const idx = prev.findIndex(
@@ -196,6 +208,7 @@ export const BarModuleShell: React.FC = () => {
         idempotencyKey: cartIdempotencyKey,
       });
       setCart([]);
+      setCartOpen(false);
       setCartIdempotencyKey(crypto.randomUUID());
       setActionSuccess(`Vente ${sale.sale_number} validée (${formatFCFA(sale.total_fcfa)}).`);
       await reload();
