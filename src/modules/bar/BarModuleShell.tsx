@@ -32,6 +32,7 @@ import type { BarSale, PaymentMethod, Product } from '../../types/commercial';
 import { BusinessModule, UserRole } from '../../types/domain';
 import { formatDateTimeFR, formatFCFA } from '../../utils/formatters';
 import { playUiClickSound } from '../../utils/uiSound';
+import { BEVERAGE_CATALOG, findBeverageCatalogItem, getBeverageImageStyle } from '../../data/beverageCatalog';
 
 type BarTab = 'pos' | 'products' | 'history';
 
@@ -40,6 +41,20 @@ interface CartLine {
   unitType: 'unit' | 'crate';
   quantity: number;
 }
+
+const ProductCatalogImage: React.FC<{ imageUrl?: string | null; className?: string }> = ({ imageUrl, className = '' }) => {
+  if (!imageUrl) return null;
+  const style = getBeverageImageStyle(imageUrl);
+  if (!style) return null;
+  return (
+    <div
+      role="img"
+      aria-label="Visuel du produit"
+      className={`shrink-0 bg-white ${className}`}
+      style={style}
+    />
+  );
+};
 
 const PAYMENT_OPTIONS: Array<{ id: PaymentMethod; label: string }> = [
   { id: 'especes', label: 'Espèces' },
@@ -73,6 +88,8 @@ export const BarModuleShell: React.FC = () => {
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [catName, setCatName] = useState('');
   const [prodName, setProdName] = useState('');
+  const [catalogChoice, setCatalogChoice] = useState('');
+  const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
   const [prodCatId, setProdCatId] = useState<string>('');
   const [unitLabel, setUnitLabel] = useState('Bouteille');
   const [hasCrate, setHasCrate] = useState(true);
@@ -256,6 +273,7 @@ export const BarModuleShell: React.FC = () => {
         module: BusinessModule.BAR,
         category_id: prodCatId || null,
         name: prodName,
+        image_url: selectedImageUrl,
         unit_label: unitLabel,
         has_crate_packaging: hasCrate,
         bottles_per_crate: packSize,
@@ -270,6 +288,8 @@ export const BarModuleShell: React.FC = () => {
       setActionSuccess(editingId ? 'Boisson mise à jour.' : 'Boisson ajoutée au stock Bar.');
       setEditingId(undefined);
       setProdName('');
+      setCatalogChoice('');
+      setSelectedImageUrl(null);
       await reload();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Enregistrement impossible.');
@@ -281,6 +301,9 @@ export const BarModuleShell: React.FC = () => {
   const handleEditProduct = (p: Product) => {
     setEditingId(p.id);
     setProdName(p.name);
+    const catalogItem = BEVERAGE_CATALOG.find((item) => item.name === p.name && item.image_url === p.image_url);
+    setCatalogChoice(catalogItem?.id ?? '');
+    setSelectedImageUrl(p.image_url ?? null);
     setProdCatId(p.category_id ?? '');
     setUnitLabel(p.unit_label);
     setHasCrate(p.has_crate_packaging);
@@ -474,6 +497,9 @@ export const BarModuleShell: React.FC = () => {
                             aria-label={`Ajouter une unité de ${prod.name} au ticket`}
                             className="w-full min-h-[172px] p-3 flex flex-col text-left transition-colors active:bg-teal-50 disabled:opacity-55"
                           >
+                            {prod.image_url && (
+                              <ProductCatalogImage imageUrl={prod.image_url} className="mb-2 h-16 w-full rounded-lg" />
+                            )}
                             <div className="w-full flex items-center justify-between gap-1.5">
                               <span className="max-w-[48%] truncate rounded-lg bg-teal-50 px-2 py-1 text-[10px] font-semibold text-teal-800">
                                 {categoryName}
@@ -693,11 +719,66 @@ export const BarModuleShell: React.FC = () => {
                   {editingId ? 'Modifier la boisson' : 'Ajouter une boisson & casier'}
                 </h2>
 
+                <div className="space-y-2">
+                  <label className="block text-sm font-semibold text-slate-800">
+                    Catalogue rapide de boissons
+                  </label>
+                  <select
+                    value={catalogChoice}
+                    onChange={(e) => {
+                      const item = findBeverageCatalogItem(e.target.value);
+                      setCatalogChoice(item?.id ?? '');
+                      if (item) {
+                        setProdName(item.name);
+                        setSelectedImageUrl(item.image_url);
+                        const category = barCategories.find((candidate) =>
+                          candidate.name.toLocaleLowerCase('fr').includes(item.category.toLocaleLowerCase('fr').replace('bières', 'bière'))
+                          || (item.category === 'Bières' && /bi[eè]re/i.test(candidate.name))
+                          || (item.category === 'Eaux' && /eau/i.test(candidate.name))
+                          || (item.category === 'Sodas' && /soda|gazeuse|boisson/i.test(candidate.name))
+                          || (item.category === 'Jus' && /jus/i.test(candidate.name))
+                          || (item.category === 'Vins' && /vin/i.test(candidate.name))
+                          || (item.category === 'Énergie' && /[eé]nergie/i.test(candidate.name))
+                        );
+                        if (category) setProdCatId(category.id);
+                        playUiClickSound();
+                      } else {
+                        setSelectedImageUrl(null);
+                      }
+                    }}
+                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base"
+                  >
+                    <option value="">Saisir un nom personnalisé…</option>
+                    {BEVERAGE_CATALOG.map((item) => (
+                      <option key={item.id} value={item.id}>{item.name}</option>
+                    ))}
+                  </select>
+                  {selectedImageUrl ? (
+                    <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                      <ProductCatalogImage imageUrl={selectedImageUrl} className="h-16 w-16 rounded-lg" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-slate-800">Visuel prêt pour la vente</p>
+                        <p className="text-xs text-slate-500">Image commune du catalogue, sans copie dans Supabase.</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">Les produits personnalisés seront affichés avec leur nom uniquement.</p>
+                  )}
+                </div>
+
                 <InputField
                   label="Nom de la boisson"
-                  placeholder="Ex. La Béninoise 65cl"
+                  placeholder="Ex. Jus de gingembre maison"
                   value={prodName}
-                  onChange={(e) => setProdName(e.target.value)}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setProdName(value);
+                    const chosen = findBeverageCatalogItem(catalogChoice);
+                    if (!chosen || value !== chosen.name) {
+                      setCatalogChoice('');
+                      setSelectedImageUrl(null);
+                    }
+                  }}
                   required
                 />
 
