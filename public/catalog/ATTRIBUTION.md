@@ -8,9 +8,11 @@ Licence : https://creativecommons.org/licenses/by-sa/4.0/
 
 ## Boissons
 
+- **Beaufort Lager** — photo de Cédric Sanou, publiée avec l'autorisation archivée par Wikimedia VRT (ticket #2025082810007586). Source : https://commons.wikimedia.org/wiki/File:Beaufort_bierre.png
 - **Bière La Béninoise** — photo de Ji-Elle. Source : https://commons.wikimedia.org/wiki/File:Bière_La_Béninoise.jpg
 - **Eau minérale Possotomé** — photo de Ji-Elle. Source : https://commons.wikimedia.org/wiki/File:Bénin-Eau_minérale_Possotomé.jpg
 - **Bouteille Guinness** — photo de AKE Amazan. Source : https://commons.wikimedia.org/wiki/File:Bouteille_de_Boisson_Guinness.jpg
+- **Tchakpalo** — photo de KODJOME Romaric. Source : https://commons.wikimedia.org/wiki/File:Tchakpalo.jpg Source : https://commons.wikimedia.org/wiki/File:Bouteille_de_Boisson_Guinness.jpg
 
 ## Restauration
 
