@@ -741,7 +741,7 @@ export const BarModuleShell: React.FC = () => {
                           || (item.category === 'Énergie' && /[eé]nergie/i.test(candidate.name))
                           || (item.category === 'Boissons maltées' && /malt/i.test(candidate.name))
                         );
-                        if (category) setProdCatId(category.id);
+                        setProdCatId(category?.id ?? '');
                         playUiClickSound();
                       } else {
                         setSelectedImageUrl(null);
