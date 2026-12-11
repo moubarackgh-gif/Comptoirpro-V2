@@ -760,12 +760,15 @@ export const BarModuleShell: React.FC = () => {
                       <ProductCatalogImage imageUrl={selectedImageUrl} className="h-16 w-16 rounded-lg" />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold text-slate-800">Visuel indicatif pour la vente</p>
-                        <p className="text-xs text-slate-500">Image illustrative commune, hébergée avec l’application.</p>
+                        <p className="text-xs text-slate-500">Photo de référence Wikimedia Commons ; les images sans photo vérifiée restent sans visuel.</p>
                       </div>
                     </div>
                   ) : (
                     <p className="text-xs text-slate-500">Les produits personnalisés seront affichés avec leur nom uniquement.</p>
                   )}
+                  <p className="text-[10px] leading-relaxed text-slate-500">
+                    Crédits photo : Ji-Elle et AKE Amazan — Wikimedia Commons, CC BY-SA 4.0.
+                  </p>
                 </div>
 
                 <InputField
