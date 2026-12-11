@@ -767,7 +767,7 @@ export const BarModuleShell: React.FC = () => {
                     <p className="text-xs text-slate-500">Les produits personnalisés seront affichés avec leur nom uniquement.</p>
                   )}
                   <p className="text-[10px] leading-relaxed text-slate-500">
-                    Crédits photo : Ji-Elle et AKE Amazan — Wikimedia Commons, CC BY-SA 4.0.
+                    Crédits photo : Cédric Sanou, Ji-Elle, AKE Amazan et KODJOME Romaric — Wikimedia Commons, CC BY-SA 4.0.
                   </p>
                 </div>
 
