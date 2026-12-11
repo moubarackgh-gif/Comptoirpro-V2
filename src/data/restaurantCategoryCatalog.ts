@@ -4,7 +4,7 @@ export interface RestaurantCategoryPreset {
   image_url: string;
 }
 
-const commons = (file: string, width = 420) =>
+const commons = (file: string, width = 320) =>
   `https://commons.wikimedia.org/wiki/Special:FilePath/${file}?width=${width}`;
 
 /**
