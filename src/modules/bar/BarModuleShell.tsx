@@ -32,7 +32,7 @@ import type { BarSale, PaymentMethod, Product } from '../../types/commercial';
 import { BusinessModule, UserRole } from '../../types/domain';
 import { formatDateTimeFR, formatFCFA } from '../../utils/formatters';
 import { playUiClickSound } from '../../utils/uiSound';
-import { BEVERAGE_CATALOG, findBeverageCatalogItem, getBeverageImageStyle } from '../../data/beverageCatalog';
+import { BEVERAGE_CATALOG, findBeverageCatalogItem } from '../../data/beverageCatalog';
 
 type BarTab = 'pos' | 'products' | 'history';
 
@@ -44,14 +44,15 @@ interface CartLine {
 
 const ProductCatalogImage: React.FC<{ imageUrl?: string | null; className?: string }> = ({ imageUrl, className = '' }) => {
   if (!imageUrl) return null;
-  const style = getBeverageImageStyle(imageUrl);
-  if (!style) return null;
   return (
-    <div
-      role="img"
-      aria-label="Visuel du produit"
-      className={`shrink-0 bg-white ${className}`}
-      style={style}
+    <img
+      src={imageUrl}
+      alt="Photo du produit"
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={(event) => { event.currentTarget.style.display = 'none'; }}
+      className={`shrink-0 object-contain bg-white ${className}`}
     />
   );
 };
