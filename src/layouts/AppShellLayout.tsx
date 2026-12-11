@@ -11,6 +11,8 @@ import {
   Menu,
   Moon,
   Sun,
+  Volume2,
+  VolumeX,
   NotebookPen,
   RefreshCw,
   Settings,
@@ -27,6 +29,7 @@ import { ROLE_LABELS, getCountryLabel } from '../utils/formatters';
 import { OfflineBanner, PWAInstallButton } from '../components/pwa/PWAInstallButton';
 import { BrandMark } from '../components/ui/BrandMark';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { isUiSoundEnabled, setUiSoundEnabled } from '../utils/uiSound';
 
 const NAV_ICONS: Record<NavIconKey, React.ComponentType<{ className?: string }>> = {
   wallet: Wallet,
@@ -67,6 +70,7 @@ export const AppShellLayout: React.FC<{
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [uiSounds, setUiSounds] = useState(() => isUiSoundEnabled());
   const [darkMode, setDarkMode] = useState(() => {
     try { return window.localStorage.getItem('comptoirpro_theme') === 'dark'; } catch { return false; }
   });
@@ -76,6 +80,28 @@ export const AppShellLayout: React.FC<{
     document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light';
     try { window.localStorage.setItem('comptoirpro_theme', darkMode ? 'dark' : 'light'); } catch { /* stockage indisponible */ }
   }, [darkMode]);
+
+  const soundButton = (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={uiSounds}
+      onClick={() => {
+        const next = !uiSounds;
+        setUiSounds(next);
+        setUiSoundEnabled(next);
+      }}
+      className={'w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 min-h-[48px] text-sm font-medium transition-colors ' + (darkMode ? 'bg-slate-800 text-slate-100' : 'bg-slate-100 text-slate-700 hover:bg-slate-200')}
+    >
+      <span className="flex items-center gap-2.5">
+        {uiSounds ? <Volume2 className="w-4 h-4" aria-hidden="true" /> : <VolumeX className="w-4 h-4" aria-hidden="true" />}
+        <span>{uiSounds ? 'Sons activés' : 'Sons désactivés'}</span>
+      </span>
+      <span className={'relative h-6 w-11 rounded-full transition-colors ' + (uiSounds ? 'bg-teal-500' : 'bg-slate-300')} aria-hidden="true">
+        <span className={'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ' + (uiSounds ? 'translate-x-[22px]' : 'translate-x-0.5')} />
+      </span>
+    </button>
+  );
 
   const themeButton = (
     <button type="button" role="switch" aria-checked={darkMode} onClick={() => setDarkMode((current) => !current)}
@@ -199,6 +225,7 @@ export const AppShellLayout: React.FC<{
 
         <div className="border-t border-slate-200 p-4 space-y-3">
           {themeButton}
+          {soundButton}
           <PWAInstallButton />
           <div className="px-1">
             <p className="text-sm font-medium text-slate-900 truncate">
@@ -371,6 +398,7 @@ export const AppShellLayout: React.FC<{
             </nav>
             <div className="p-4 border-t border-slate-200 space-y-3">
               {themeButton}
+              {soundButton}
               <PWAInstallButton />
               <button
                 type="button"
