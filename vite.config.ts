@@ -96,6 +96,22 @@ export default defineConfig(() => {
                 },
               },
             },
+            {
+              // Photos de catalogue publiques : CacheFirst, séparées des données Supabase.
+              // Les miniatures Wikimedia ne sont téléchargées qu'à leur première visualisation.
+              urlPattern: /^https:\/\/(?:commons|upload)\.wikimedia\.org\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'catalog-photo-cache-v1',
+                expiration: {
+                  maxEntries: 32,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
           ],
         },
         devOptions: {
