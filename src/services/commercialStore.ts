@@ -440,6 +440,7 @@ export interface UpsertProductInput {
   module: BusinessModule;
   category_id: string | null;
   name: string;
+  image_url?: string | null;
   unit_label: string;
   has_crate_packaging: boolean;
   bottles_per_crate: number;
@@ -465,6 +466,7 @@ export async function saveProduct(
       module: input.module,
       category_id: input.category_id,
       name: input.name.trim(),
+      image_url: input.image_url ?? null,
       unit_label: input.unit_label.trim() || 'Unité',
       has_crate_packaging: input.has_crate_packaging,
       bottles_per_crate: Math.max(1, Math.floor(input.bottles_per_crate)),
@@ -513,6 +515,7 @@ export async function saveProduct(
       ...snap.products[idx],
       category_id: input.category_id,
       name: input.name.trim(),
+      image_url: input.image_url ?? null,
       unit_label: input.unit_label.trim() || 'Unité',
       has_crate_packaging: input.has_crate_packaging,
       bottles_per_crate: Math.max(1, Math.floor(input.bottles_per_crate)),
@@ -537,6 +540,7 @@ export async function saveProduct(
     module: input.module,
     category_id: input.category_id,
     name: input.name.trim(),
+    image_url: input.image_url ?? null,
     unit_label: input.unit_label.trim() || 'Unité',
     has_crate_packaging: input.has_crate_packaging,
     bottles_per_crate: Math.max(1, Math.floor(input.bottles_per_crate)),
