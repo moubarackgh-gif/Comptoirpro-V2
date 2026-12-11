@@ -24,12 +24,12 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
     }`;
 
   return (
-    <div className="min-h-dvh flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-dvh flex flex-col bg-slate-950 text-slate-900">
       <OfflineBanner />
 
       <header className="border-b border-slate-200 bg-white mobile-header-safe">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-4 sm:px-6 h-14">
-          <Link to="/connexion" className="shrink-0">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 sm:px-6 h-14">
+          <Link to="/connexion" className="shrink min-w-0">
             <BrandMark />
           </Link>
 
@@ -45,64 +45,43 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
             </Link>
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <PWAInstallButton compact />
             <Link
               to={location.pathname === '/inscription' ? '/connexion' : '/inscription'}
-              className="inline-flex items-center justify-center rounded-xl bg-teal-700 px-4 py-2 min-h-[40px] text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap shrink-0 transition-colors"
+              className="inline-flex items-center justify-center rounded-lg bg-teal-700 px-2.5 sm:px-3 py-2 min-h-[38px] text-[11px] sm:text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap shrink-0 transition-colors"
             >
-              {location.pathname === '/inscription' ? 'Se connecter' : 'Inscrire mon établissement'}
+              {location.pathname === '/inscription' ? 'Connexion' : 'S’inscrire'}
             </Link>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-4 sm:py-10">
+      <main className="flex-1 mx-auto w-full max-w-6xl px-3 sm:px-6 py-4 sm:py-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-12 items-start">
-          <section className="lg:col-span-5 rounded-2xl bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 p-6 sm:p-8 text-white shadow-lg lg:rounded-none lg:bg-none lg:p-0 lg:text-slate-900 lg:shadow-none lg:pt-4 lg:space-y-6">
-            <div>
-              <p className="text-[11px] sm:text-xs font-semibold tracking-[0.16em] uppercase text-teal-200 lg:text-teal-800">
+          <section
+            className="relative isolate overflow-hidden lg:col-span-5 min-h-[300px] sm:min-h-[340px] lg:min-h-[540px] rounded-2xl p-6 sm:p-8 flex flex-col justify-center text-white shadow-xl"
+            style={{
+              backgroundImage: "linear-gradient(110deg, rgba(2, 8, 23, .94) 0%, rgba(2, 8, 23, .78) 55%, rgba(2, 8, 23, .48) 100%), url('https://images.unsplash.com/photo-1766589152660-897cd4ef5222?auto=format&fit=crop&fm=jpg&q=80&w=1800')",
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }}
+          >
+            <div className="relative z-10">
+              <p className="text-[11px] sm:text-xs font-semibold tracking-[0.16em] uppercase text-teal-200">
                 Bénin · Côte d’Ivoire · Sénégal · Togo · Burkina Faso
               </p>
-              <h1 className="mt-3 font-display text-[1.7rem] sm:text-3xl font-bold tracking-tight leading-tight text-white lg:text-slate-900">
-                Gérez votre établissement. Gardez le contrôle, même hors connexion.
+              <h1 className="mt-4 font-display text-[1.8rem] sm:text-3xl font-bold tracking-tight leading-tight text-white">
+                Gérez votre établissement avec précision, même hors connexion.
               </h1>
-              <p className="mt-3 text-sm sm:text-base text-slate-200 lg:text-slate-600 leading-relaxed">
-                COMPTOIRPRO réunit dans une seule application la gestion de votre bar, de votre restaurant et de votre hébergement sur place. Suivez vos ventes, vos stocks, vos caisses et vos clients en FCFA.
+              <p className="mt-4 text-sm sm:text-base text-slate-100 leading-relaxed max-w-lg">
+                COMPTOIRPRO rassemble vos ventes, vos stocks, vos caisses, vos commandes et le suivi de vos clients dans une seule application simple à utiliser, avec des montants en FCFA.
               </p>
-            </div>
-
-            <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3 lg:border-t lg:border-slate-200 lg:pt-6 lg:space-y-4">
-              <div className="rounded-xl border border-white/15 bg-white/5 p-3 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0">
-                <h2 className="font-display text-sm font-bold text-white lg:text-slate-900">
-                  Bar &amp; Maquis
-                </h2>
-                <p className="mt-1 text-xs sm:text-sm text-slate-200 lg:text-slate-600 leading-relaxed">
-                  Ventes au comptoir, bouteilles et casiers, suivi du stock et ardoises clients.
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/15 bg-white/5 p-3 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0">
-                <h2 className="font-display text-sm font-bold text-white lg:text-slate-900">
-                  Restauration
-                </h2>
-                <p className="mt-1 text-xs sm:text-sm text-slate-200 lg:text-slate-600 leading-relaxed">
-                  Menus, commandes, tables, suivi de préparation et encaissements.
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/15 bg-white/5 p-3 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0">
-                <h2 className="font-display text-sm font-bold text-white lg:text-slate-900">
-                  Hébergement sur place
-                </h2>
-                <p className="mt-1 text-xs sm:text-sm text-slate-200 lg:text-slate-600 leading-relaxed">
-                  Chambres, séjours, arrivées, départs et paiements des clients.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-2 text-[11px] sm:text-xs font-medium text-teal-100 lg:text-slate-600">
-              <span className="rounded-full border border-teal-300/30 bg-teal-300/10 px-3 py-1.5 lg:border-slate-200 lg:bg-slate-100">Mode hors connexion</span>
-              <span className="rounded-full border border-teal-300/30 bg-teal-300/10 px-3 py-1.5 lg:border-slate-200 lg:bg-slate-100">Données séparées par établissement</span>
-              <span className="rounded-full border border-teal-300/30 bg-teal-300/10 px-3 py-1.5 lg:border-slate-200 lg:bg-slate-100">Rapports PDF en FCFA</span>
+              <p className="mt-6 text-xs sm:text-sm font-medium leading-relaxed text-teal-100">
+                Fonctionnement hors ligne <span className="mx-1.5 text-amber-300">·</span>
+                Données séparées par établissement <span className="mx-1.5 text-amber-300">·</span>
+                Rapports PDF en FCFA
+              </p>
             </div>
           </section>
 
@@ -115,35 +94,29 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
               {children}
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-3 md:hidden text-xs text-slate-600">
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-3 md:hidden text-xs text-white/80">
               <Link to="/connexion" className="py-1.5 px-1 underline-offset-4 hover:underline">
                 Connexion
               </Link>
               <span aria-hidden="true">·</span>
               <Link to="/inscription" className="py-1.5 px-1 underline-offset-4 hover:underline">
-                Inscrire un établissement
+                Créer un compte
               </Link>
             </div>
           </section>
         </div>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-5 px-4 sm:px-6 mobile-bottom-nav-safe">
+      <footer className="border-t border-white/10 bg-slate-950 py-5 px-4 sm:px-6 mobile-bottom-nav-safe text-white">
         <div className="mx-auto max-w-6xl flex flex-col items-center text-center">
-          <p className="font-display text-sm font-bold tracking-wide text-slate-900">
-            COMPTOIRPRO
-          </p>
-          <p className="mt-0.5 text-[13px] font-medium text-slate-600">
+          <p className="font-display text-sm font-bold tracking-wide">COMPTOIRPRO</p>
+          <p className="mt-0.5 text-[13px] font-medium text-slate-300">
             Gestion professionnelle des établissements
           </p>
-          <p className="mt-2 text-xs text-slate-500">
-            Édité par Moubarack Gh.
-          </p>
-          <div className="mt-2.5 pt-2.5 border-t border-slate-100 w-full max-w-sm space-y-0.5 text-xs text-slate-500">
-            <p className="font-medium text-slate-600">Devise : FCFA (XOF)</p>
-            <p className="leading-relaxed">
-              Espace professionnel réservé aux équipes des établissements.
-            </p>
+          <p className="mt-2 text-xs text-slate-400">Édité par Moubarack Gh.</p>
+          <div className="mt-2.5 pt-2.5 border-t border-white/10 w-full max-w-sm space-y-0.5 text-xs text-slate-400">
+            <p className="font-medium text-slate-300">Devise : FCFA (XOF)</p>
+            <p className="leading-relaxed">Espace professionnel réservé aux équipes des établissements.</p>
           </div>
         </div>
       </footer>
