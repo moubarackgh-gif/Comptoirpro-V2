@@ -9,6 +9,8 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Moon,
+  Sun,
   NotebookPen,
   RefreshCw,
   Settings,
@@ -65,6 +67,29 @@ export const AppShellLayout: React.FC<{
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [darkMode, setDarkMode] = useState(() => {
+    try { return window.localStorage.getItem('comptoirpro_theme') === 'dark'; } catch { return false; }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light';
+    try { window.localStorage.setItem('comptoirpro_theme', darkMode ? 'dark' : 'light'); } catch { /* stockage indisponible */ }
+  }, [darkMode]);
+
+  const themeButton = (
+    <button type="button" role="switch" aria-checked={darkMode} onClick={() => setDarkMode((current) => !current)}
+      className={'w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 min-h-[48px] text-sm font-medium transition-colors ' + (darkMode ? 'bg-slate-800 text-slate-100' : 'bg-slate-100 text-slate-700 hover:bg-slate-200')}>
+      <span className="flex items-center gap-2.5">
+        {darkMode ? <Moon className="w-4 h-4" aria-hidden="true" /> : <Sun className="w-4 h-4" aria-hidden="true" />}
+        <span>{darkMode ? 'Mode sombre activé' : 'Mode sombre'}</span>
+      </span>
+      <span className={'relative h-6 w-11 rounded-full transition-colors ' + (darkMode ? 'bg-teal-500' : 'bg-slate-300')} aria-hidden="true">
+        <span className={'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ' + (darkMode ? 'translate-x-[22px]' : 'translate-x-0.5')} />
+      </span>
+    </button>
+  );
+
 
   useAndroidBackClose(drawerOpen, () => setDrawerOpen(false));
 
@@ -173,6 +198,7 @@ export const AppShellLayout: React.FC<{
         </nav>
 
         <div className="border-t border-slate-200 p-4 space-y-3">
+          {themeButton}
           <PWAInstallButton />
           <div className="px-1">
             <p className="text-sm font-medium text-slate-900 truncate">
@@ -344,6 +370,7 @@ export const AppShellLayout: React.FC<{
               })}
             </nav>
             <div className="p-4 border-t border-slate-200 space-y-3">
+              {themeButton}
               <PWAInstallButton />
               <button
                 type="button"
