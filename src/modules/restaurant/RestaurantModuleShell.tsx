@@ -35,8 +35,24 @@ import type {
 } from '../../types/commercial';
 import { BusinessModule, UserRole } from '../../types/domain';
 import { formatDateTimeFR, formatFCFA } from '../../utils/formatters';
+import { RESTAURANT_CATEGORY_PRESETS, getRestaurantCategoryPreset } from '../../data/restaurantCategoryCatalog';
 
 type RestoTab = 'orders' | 'tables' | 'menu';
+
+const RestaurantCategoryImage: React.FC<{ imageUrl?: string | null; className?: string }> = ({ imageUrl, className = '' }) => {
+  if (!imageUrl) return null;
+  return (
+    <img
+      src={imageUrl}
+      alt="Photo illustrative de catégorie"
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={(event) => { event.currentTarget.style.display = 'none'; }}
+      className={`shrink-0 object-cover bg-slate-100 ${className}`}
+    />
+  );
+};
 
 export const RestaurantModuleShell: React.FC = () => {
   const { organization, modules, profile, permissions } = useAuth();
@@ -57,6 +73,7 @@ export const RestaurantModuleShell: React.FC = () => {
   const [dishName, setDishName] = useState('');
   const [dishPrice, setDishPrice] = useState('2500');
   const [dishStock, setDishStock] = useState('30');
+  const [dishCategoryId, setDishCategoryId] = useState('plats-locaux');
 
   // Règlement commande
   const [payTarget, setPayTarget] = useState<RestaurantOrder | null>(null);
@@ -210,6 +227,7 @@ export const RestaurantModuleShell: React.FC = () => {
         module: BusinessModule.RESTAURANT,
         category_id: null,
         name: dishName,
+        image_url: getRestaurantCategoryPreset(dishCategoryId)?.image_url ?? null,
         unit_label: 'Plat',
         has_crate_packaging: false,
         bottles_per_crate: 1,
@@ -221,6 +239,7 @@ export const RestaurantModuleShell: React.FC = () => {
         alert_threshold_units: 5,
       });
       setDishName('');
+      setDishCategoryId('plats-locaux');
       setActionOk('Plat ajouté à la carte.');
       await reload();
     } catch (err) {
@@ -383,7 +402,12 @@ export const RestaurantModuleShell: React.FC = () => {
                           : 'border-slate-200 hover:border-teal-700 bg-white',
                       ].join(' ')}
                     >
-                      <span className="text-sm font-medium">{dish.name}</span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        {dish.image_url && (
+                          <RestaurantCategoryImage imageUrl={dish.image_url} className="h-11 w-11 rounded-lg" />
+                        )}
+                        <span className="text-sm font-medium">{dish.name}</span>
+                      </span>
                       <span className="font-mono text-xs font-semibold tabular-nums">
                         {dish.is_out_of_stock ? 'ÉPUISÉ' : formatFCFA(dish.sale_price_unit_fcfa)}
                       </span>
@@ -609,6 +633,27 @@ export const RestaurantModuleShell: React.FC = () => {
                 <h2 className="font-display text-base font-bold text-slate-900">
                   Ajouter un plat à la carte
                 </h2>
+                <div className="space-y-2">
+                  <label className="block text-sm font-semibold text-slate-800">Catégorie du plat</label>
+                  <select
+                    value={dishCategoryId}
+                    onChange={(e) => setDishCategoryId(e.target.value)}
+                    className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base"
+                  >
+                    {RESTAURANT_CATEGORY_PRESETS.map((category) => (
+                      <option key={category.id} value={category.id}>{category.label}</option>
+                    ))}
+                  </select>
+                  <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                    <RestaurantCategoryImage
+                      imageUrl={getRestaurantCategoryPreset(dishCategoryId)?.image_url}
+                      className="h-16 w-20 rounded-lg"
+                    />
+                    <p className="min-w-0 text-xs text-slate-600">
+                      Photo illustrative partagée par catégorie. Elle ne remplace pas une photo réelle du plat servi.
+                    </p>
+                  </div>
+                </div>
                 <InputField
                   label="Nom du plat"
                   placeholder="Ex. Poulet braisé + Alloco"
@@ -637,17 +682,23 @@ export const RestaurantModuleShell: React.FC = () => {
               </form>
             )}
 
-            <div className="lg:col-span-8 rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100">
+            <div className="lg:col-span-8 space-y-2">
+              <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100">
               {menuProducts.map((dish) => (
                 <div
                   key={dish.id}
                   className="p-4 flex items-center justify-between gap-3"
                 >
-                  <div>
+                  <div className="flex min-w-0 items-center gap-3">
+                    {dish.image_url && (
+                      <RestaurantCategoryImage imageUrl={dish.image_url} className="h-14 w-14 rounded-xl" />
+                    )}
+                    <div className="min-w-0">
                     <p className="font-semibold text-slate-900">{dish.name}</p>
                     <p className="text-xs font-mono tabular-nums text-slate-500">
                       {formatFCFA(dish.sale_price_unit_fcfa)}
                     </p>
+                    </div>
                   </div>
                   <Button
                     variant={dish.is_out_of_stock ? 'danger' : 'secondary'}
@@ -658,6 +709,11 @@ export const RestaurantModuleShell: React.FC = () => {
                   </Button>
                 </div>
               ))}
+              </div>
+              <p className="px-1 text-[10px] leading-relaxed text-slate-500">
+                Crédits photos : Fabricehouessou, Chado07 et Adoscam — Wikimedia Commons, licence CC BY-SA 4.0.
+                Visuels redimensionnés à la demande ; chaque catégorie partage une seule photo.
+              </p>
             </div>
           </div>
         )}
