@@ -10,6 +10,7 @@ import { resolveSasPayServerConfig } from '../_shared/saspayConfig.ts';
 
 async function verifyHmacSha256(
   secret: string,
+  timestamp: string,
   rawBody: string,
   signature: string
 ): Promise<boolean> {
@@ -21,7 +22,10 @@ async function verifyHmacSha256(
     false,
     ['sign']
   );
-  const sigBuffer = await crypto.subtle.sign('HMAC', key, encoder.encode(rawBody));
+  // SasPay signe exactement : timestamp + "." + corps HTTP brut.
+  // Ne jamais parser/re-sérialiser le JSON avant ce calcul.
+  const signedPayload = `${timestamp}.${rawBody}`;
+  const sigBuffer = await crypto.subtle.sign('HMAC', key, encoder.encode(signedPayload));
   const computedHex = Array.from(new Uint8Array(sigBuffer))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
@@ -77,6 +81,7 @@ Deno.serve(async (req: Request) => {
 
     const signatureValid = await verifyHmacSha256(
       saspayConfig.webhookSecret,
+      timestampHeader,
       rawBody,
       signature
     );
