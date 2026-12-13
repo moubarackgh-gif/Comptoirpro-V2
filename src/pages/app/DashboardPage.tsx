@@ -80,6 +80,17 @@ export const DashboardPage: React.FC = () => {
   const { profile, organization, modules, permissions } = useAuth();
   const { snapshot, loading, error, reload } = useWorkspace();
   const [pendingSync, setPendingSync] = useState<number>(0);
+  const [subscriptionClock, setSubscriptionClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    const refreshClock = () => setSubscriptionClock(Date.now());
+    const timer = window.setInterval(refreshClock, 60_000);
+    window.addEventListener('focus', refreshClock);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshClock);
+    };
+  }, []);
 
   const canViewFinances = hasPermission(profile, permissions, 'finance.view_reports');
   const canOpenCloseCash = hasPermission(profile, permissions, 'cash.open_close');
@@ -258,8 +269,8 @@ export const DashboardPage: React.FC = () => {
       trialEndsAt: snapshot.subscription.trial_ends_at,
       currentPeriodEnd: snapshot.subscription.current_period_end,
       graceEndsAt: snapshot.subscription.grace_ends_at,
-    });
-  }, [snapshot?.subscription]);
+    }, new Date(subscriptionClock));
+  }, [snapshot?.subscription, subscriptionClock]);
 
   const handleOpenRegister = async (mod: BusinessModule) => {
     if (!organization?.id || !profile?.id) return;
@@ -395,22 +406,40 @@ export const DashboardPage: React.FC = () => {
   return (
     <AppShellLayout pageTitle={canViewFinances ? 'Tableau & Finances' : 'Poste de travail'}>
       <div className="space-y-5">
-        {/* Bandeau abonnement pour Patron si délai de grâce ou suspendu */}
-        {subEval && (subEval.effectiveStatus === 'grace_period' || subEval.effectiveStatus === 'suspended') && (
-          <FeedbackBanner
-            tone={subEval.effectiveStatus === 'suspended' ? 'error' : 'warning'}
-            title={
-              subEval.effectiveStatus === 'suspended'
-                ? 'Abonnement suspendu'
-                : `Délai de grâce actif (${subEval.daysRemaining} jour${subEval.daysRemaining > 1 ? 's' : ''} restant${subEval.daysRemaining > 1 ? 's' : ''})`
-            }
-            message={
-              subEval.effectiveStatus === 'suspended'
-                ? 'Les nouvelles ventes et opérations commerciales sont bloquées jusqu’au renouvellement.'
-                : 'Renouvelez votre abonnement via Mobile Money (SasPay). Les jours de grâce utilisés seront déduits du cycle suivant.'
-            }
-            action={
-              profile?.role === UserRole.PATRON ? (
+        {/* Rappels d’abonnement visibles uniquement par le patron */}
+        {profile?.role === UserRole.PATRON && subEval && (() => {
+          const days = subEval.daysRemaining;
+          const reminderDue =
+            subEval.effectiveStatus === 'grace_period' ||
+            subEval.effectiveStatus === 'suspended' ||
+            ((subEval.effectiveStatus === 'trial' || subEval.effectiveStatus === 'active') && days <= 5);
+          if (!reminderDue) return null;
+          const urgent =
+            subEval.effectiveStatus === 'suspended' ||
+            subEval.effectiveStatus === 'grace_period' ||
+            days <= 3;
+          const title =
+            subEval.effectiveStatus === 'suspended'
+              ? 'Abonnement suspendu'
+              : subEval.effectiveStatus === 'grace_period'
+                ? `Abonnement expiré · ${days} jour${days > 1 ? 's' : ''} de grâce restant${days > 1 ? 's' : ''}`
+                : subEval.effectiveStatus === 'trial'
+                  ? `Essai gratuit · ${days} jour${days > 1 ? 's' : ''} restant${days > 1 ? 's' : ''}`
+                  : `Renouvellement · ${days} jour${days > 1 ? 's' : ''} restant${days > 1 ? 's' : ''}`;
+          const message =
+            subEval.effectiveStatus === 'suspended'
+              ? 'La période de grâce est terminée. Renouvelez pour réactiver les opérations commerciales.'
+              : subEval.effectiveStatus === 'grace_period'
+                ? 'Votre abonnement a expiré. Renouvelez maintenant avant la fin du délai de grâce pour éviter la suspension.'
+                : subEval.effectiveStatus === 'trial'
+                  ? 'Votre essai gratuit de 10 jours arrive à son terme. Vous pouvez choisir de renouveler pour continuer à utiliser les fonctions commerciales.'
+                  : 'Votre abonnement arrive à échéance. Renouvelez pour éviter toute interruption de service.';
+          return (
+            <FeedbackBanner
+              tone={urgent ? 'error' : 'warning'}
+              title={title}
+              message={message}
+              action={
                 <Link
                   to="/app/abonnement"
                   className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-white"
@@ -418,10 +447,10 @@ export const DashboardPage: React.FC = () => {
                   <CreditCard className="w-4 h-4" />
                   <span>Gérer l’abonnement</span>
                 </Link>
-              ) : undefined
-            }
-          />
-        )}
+              }
+            />
+          );
+        })()}
 
         {actionError && <FeedbackBanner tone="error" title="Erreur" message={actionError} />}
         {actionSuccess && (
