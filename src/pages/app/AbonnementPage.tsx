@@ -337,7 +337,7 @@ export const AbonnementPage: React.FC = () => {
             {/* Paiement SasPay Mobile Money */}
             <form
               id="renouveler-abonnement"
-              onSubmit={(e) => void handleInitiatePayment(e)
+              onSubmit={(e) => void handleInitiatePayment(e)}
               className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
             >
               <div className="flex items-center justify-between gap-2">
