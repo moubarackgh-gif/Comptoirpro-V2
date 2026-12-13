@@ -1,12 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
   CheckCircle2,
   CreditCard,
-  FlaskConical,
   RefreshCw,
   ShieldAlert,
-  Webhook,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { InputField } from '../../components/ui/InputField';
@@ -20,21 +17,13 @@ import {
   evaluateSubscriptionStatus,
   getSubscriptionQuote,
 } from '../../domain/businessEngines';
-import {
-  SASPAY_OFFICIAL_DOC_CHECKLIST,
-  summarizeSasPayDiagnostics,
-} from '../../domain/saspayEnv';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { AppShellLayout } from '../../layouts/AppShellLayout';
-import { isSupabaseConfigured } from '../../lib/supabase';
 import { isModuleEnabled } from '../../security/permissions';
 import {
   initiateSasPaySubscriptionPayment,
-  loadSasPayDiagnostics,
-  simulateSasPaySandboxScenario,
   verifySasPayTransactionServer,
 } from '../../services/commercialStore';
-import type { SasPayWebhookEvent } from '../../types/commercial';
 import { BusinessModule } from '../../types/domain';
 import { formatDateFR, formatDateTimeFR, formatFCFA } from '../../utils/formatters';
 
@@ -93,36 +82,17 @@ export const AbonnementPage: React.FC = () => {
   const [actionInfo, setActionInfo] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [configPendingNotice, setConfigPendingNotice] = useState<string | null>(null);
-  const [missingConfigItems, setMissingConfigItems] = useState<string[]>([]);
-  const [webhookEvents, setWebhookEvents] = useState<SasPayWebhookEvent[]>([]);
-  const [activeEnv, setActiveEnv] = useState<'sandbox' | 'production'>('sandbox');
-
-  const refreshDiagnostics = useCallback(async () => {
-    if (!organization?.id) return;
-    try {
-      const diag = await loadSasPayDiagnostics(organization.id);
-      setWebhookEvents(diag.webhookEvents);
-      setActiveEnv(diag.environment);
-      if (diag.missingConfig.length > 0) {
-        setMissingConfigItems(diag.missingConfig);
-      }
-    } catch {
-      // Silencieux si la migration 008 n'est pas encore exécutée sur l'instance distante
-    }
-  }, [organization?.id]);
+  const [clock, setClock] = useState(() => Date.now());
 
   useEffect(() => {
-    void refreshDiagnostics();
-  }, [refreshDiagnostics]);
-
-  const diagSummary = useMemo(
-    () =>
-      summarizeSasPayDiagnostics(
-        snapshot?.saspayTransactions ?? [],
-        webhookEvents
-      ),
-    [snapshot?.saspayTransactions, webhookEvents]
-  );
+    const updateClock = () => setClock(Date.now());
+    const timer = window.setInterval(updateClock, 60_000);
+    window.addEventListener('focus', updateClock);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', updateClock);
+    };
+  }, []);
 
   const evaluated = useMemo(() => {
     if (!snapshot?.subscription) return null;
@@ -131,8 +101,51 @@ export const AbonnementPage: React.FC = () => {
       trialEndsAt: snapshot.subscription.trial_ends_at,
       currentPeriodEnd: snapshot.subscription.current_period_end,
       graceEndsAt: snapshot.subscription.grace_ends_at,
-    });
-  }, [snapshot?.subscription]);
+    }, new Date(clock));
+  }, [snapshot?.subscription, clock]);
+
+  const visibleTransactions = useMemo(
+    () => (snapshot?.saspayTransactions ?? []).filter(
+      (tx) => tx.environment === 'production' && tx.is_sandbox === false
+    ),
+    [snapshot?.saspayTransactions]
+  );
+
+  const subscriptionNotice = useMemo(() => {
+    if (!evaluated) return null;
+    const days = evaluated.daysRemaining;
+    if (evaluated.effectiveStatus === 'trial' && days <= 3) return {
+      tone: 'urgent' as const,
+      title: 'Votre essai gratuit se termine bientôt',
+      message: `Il vous reste ${days} jour${days > 1 ? 's' : ''} d’essai. Renouvelez si vous souhaitez continuer à utiliser toutes les fonctions commerciales.`,
+    };
+    if (evaluated.effectiveStatus === 'trial' && days <= 5) return {
+      tone: 'warning' as const,
+      title: 'Rappel : fin de votre essai gratuit',
+      message: `Votre essai gratuit se termine dans ${days} jours. Vous pouvez renouveler votre abonnement à tout moment.`,
+    };
+    if (evaluated.effectiveStatus === 'active' && days <= 3) return {
+      tone: 'urgent' as const,
+      title: 'Votre abonnement arrive à échéance',
+      message: `Il reste ${days} jour${days > 1 ? 's' : ''} avant la fin de votre abonnement. Renouvelez pour éviter toute interruption.`,
+    };
+    if (evaluated.effectiveStatus === 'active' && days <= 5) return {
+      tone: 'warning' as const,
+      title: 'Rappel de renouvellement',
+      message: `Votre abonnement expire dans ${days} jours. Pensez à le renouveler.`,
+    };
+    if (evaluated.effectiveStatus === 'grace_period') return {
+      tone: 'urgent' as const,
+      title: 'Votre abonnement a expiré',
+      message: `Vous êtes dans le délai de grâce : ${days} jour${days > 1 ? 's' : ''} restant${days > 1 ? 's' : ''} pour renouveler avant la suspension des nouvelles ventes, commandes et séjours.`,
+    };
+    if (evaluated.effectiveStatus === 'suspended') return {
+      tone: 'urgent' as const,
+      title: 'Abonnement suspendu',
+      message: 'La période de grâce est terminée. Renouvelez votre abonnement pour réactiver les opérations commerciales.',
+    };
+    return null;
+  }, [evaluated]);
 
   const handleCountryChange = (code: string) => {
     setCountryCode(code);
@@ -156,14 +169,11 @@ export const AbonnementPage: React.FC = () => {
         networkCode,
         customerPhone: phone.trim(),
       });
-      if (res.environment) setActiveEnv(res.environment);
-      if (res.missingConfig) setMissingConfigItems(res.missingConfig);
       if (res.configurationRequired) {
         setConfigPendingNotice(res.message);
       } else {
         setActionInfo(res.message);
         await reload(true);
-        await refreshDiagnostics();
       }
     } catch (err) {
       setActionError(
@@ -181,16 +191,13 @@ export const AbonnementPage: React.FC = () => {
     setConfigPendingNotice(null);
     try {
       const result = await verifySasPayTransactionServer(txId);
-      if (result.environment) setActiveEnv(result.environment);
       if (result.configuration_required) {
-        setMissingConfigItems(result.missing_config ?? []);
         setConfigPendingNotice(
-          result.error ?? 'Configuration SasPay serveur requise pour vérifier.'
+          'Le paiement ne peut pas encore être vérifié. Réessayez plus tard ou contactez le support.'
         );
       } else {
         setActionInfo(`Statut vérifié côté serveur SasPay : ${result.status}`);
         await reload(true);
-        await refreshDiagnostics();
       }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Vérification impossible.');
@@ -199,36 +206,6 @@ export const AbonnementPage: React.FC = () => {
     }
   };
 
-  const handleSimulateSandbox = async (
-    outcome: 'pending' | 'success' | 'failed' | 'communication_error'
-  ) => {
-    if (!organization?.id) return;
-    setBusy(true);
-    setActionError(null);
-    setActionInfo(null);
-    try {
-      const res = await simulateSasPaySandboxScenario({
-        orgId: organization.id,
-        countryCode,
-        networkCode,
-        customerPhone: phone.trim() || '+229 97 00 00 00',
-        planCode: quote.planCode,
-        amountFcfa: quote.monthlyPriceFcfa,
-        outcome,
-      });
-      await reload(true);
-      await refreshDiagnostics();
-      setActionInfo(
-        `Test SANDBOX local enregistré (${res.transaction.status}). Aucun débit réel effectué et l’abonnement réel de l’établissement n’a pas été modifié.`
-      );
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : 'Simulation Sandbox impossible.'
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <AppShellLayout pageTitle="Abonnement & Paiement SasPay">
@@ -238,14 +215,6 @@ export const AbonnementPage: React.FC = () => {
         <FeedbackBanner tone="error" title="Erreur" message={error} />
       ) : (
         <div className="space-y-5">
-          {!isSupabaseConfigured && (
-            <FeedbackBanner
-              tone="info"
-              title="Environnement SANDBOX local — Clés SasPay en attente"
-              message="Le schéma SQL (migration 008), la séparation stricte SANDBOX / PRODUCTION et les 3 Edge Functions SasPay (initiate, verify, webhook HMAC-SHA256) sont prêts. Aucune clé secrète ni URL propriétaire SasPay non vérifiée n’est présente côté client."
-            />
-          )}
-
           {configPendingNotice && (
             <FeedbackBanner
               tone="warning"
@@ -257,7 +226,21 @@ export const AbonnementPage: React.FC = () => {
           {actionError && <FeedbackBanner tone="error" title="Erreur" message={actionError} />}
           {actionInfo && <FeedbackBanner tone="success" title="SasPay" message={actionInfo} />}
 
-          {/* Statut actuel + Compte à rebours */}
+          {subscriptionNotice && (
+            <section role="status" aria-live="polite" className={[
+              'rounded-2xl border p-4 flex items-start gap-3',
+              subscriptionNotice.tone === 'urgent' ? 'border-red-200 bg-red-50 text-red-900' : 'border-amber-200 bg-amber-50 text-amber-950',
+            ].join(' ')}>
+              <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <p className="font-semibold text-sm">{subscriptionNotice.title}</p>
+                <p className="text-sm mt-1">{subscriptionNotice.message}</p>
+                <a href="#renouveler-abonnement" className="inline-flex mt-2 text-sm font-semibold underline">Renouveler mon abonnement</a>
+              </div>
+            </section>
+          )}
+
+          {/* Statut actuel + compteur automatique */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
@@ -353,7 +336,8 @@ export const AbonnementPage: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* Paiement SasPay Mobile Money */}
             <form
-              onSubmit={(e) => void handleInitiatePayment(e)}
+              id="renouveler-abonnement"
+              onSubmit={(e) => void handleInitiatePayment(e)
               className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
             >
               <div className="flex items-center justify-between gap-2">
@@ -363,10 +347,6 @@ export const AbonnementPage: React.FC = () => {
                     Renouveler par Mobile Money (SasPay)
                   </h3>
                 </div>
-                <SemanticStatusText
-                  tone={activeEnv === 'production' ? 'success' : 'warning'}
-                  label={activeEnv === 'production' ? 'Mode PRODUCTION' : 'Mode SANDBOX'}
-                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -428,13 +408,13 @@ export const AbonnementPage: React.FC = () => {
               <h3 className="font-display text-base font-bold text-slate-900">
                 Historique des paiements SasPay
               </h3>
-              {(snapshot?.saspayTransactions ?? []).length === 0 ? (
+              {visibleTransactions.length === 0 ? (
                 <p className="text-sm text-slate-500">
                   Aucune transaction SasPay enregistrée pour cet établissement.
                 </p>
               ) : (
                 <div className="divide-y divide-slate-100">
-                  {(snapshot?.saspayTransactions ?? []).map((tx) => (
+                  {visibleTransactions.map((tx) => (
                     <div
                       key={tx.id}
                       className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
@@ -442,9 +422,6 @@ export const AbonnementPage: React.FC = () => {
                       <div>
                         <p className="text-sm font-semibold text-slate-900">
                           {formatFCFA(tx.amount_fcfa)} · {tx.network_code}{' '}
-                          <span className="text-xs font-normal text-slate-500">
-                            ({tx.environment === 'production' && tx.is_sandbox === false ? 'PROD' : 'SANDBOX'})
-                          </span>
                         </p>
                         <p className="text-xs text-slate-500">
                           {tx.customer_phone} · {formatDateTimeFR(tx.created_at)}
@@ -482,145 +459,6 @@ export const AbonnementPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Interface de test & diagnostics SasPay (réservée au Patron — 0 secret affiché) */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <FlaskConical className="w-4 h-4 text-teal-800" aria-hidden="true" />
-                <h3 className="font-display text-base font-bold text-slate-900">
-                  Diagnostics &amp; Tests SasPay (Sandbox isolé)
-                </h3>
-              </div>
-              <span className="text-xs font-semibold text-slate-600">
-                Environnement actif :{' '}
-                <strong className="text-slate-900">
-                  {activeEnv === 'production' ? 'PRODUCTION (réel)' : 'SANDBOX (test sans débit)'}
-                </strong>
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <span className="text-slate-500">En attente</span>
-                <p className="font-mono text-lg font-bold text-amber-700 tabular-nums mt-0.5">
-                  {diagSummary.pendingCount}
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <span className="text-slate-500">Réussis (vérifiés)</span>
-                <p className="font-mono text-lg font-bold text-emerald-700 tabular-nums mt-0.5">
-                  {diagSummary.successCount}
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <span className="text-slate-500">Échecs / Erreurs com.</span>
-                <p className="font-mono text-lg font-bold text-red-700 tabular-nums mt-0.5">
-                  {diagSummary.failedOrCancelledCount} ({diagSummary.communicationErrorCount})
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <span className="text-slate-500">Webhooks reçus</span>
-                <p className="font-mono text-lg font-bold text-slate-900 tabular-nums mt-0.5">
-                  {diagSummary.webhookReceivedCount}
-                </p>
-              </div>
-            </div>
-
-            {!isSupabaseConfigured && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
-                <p className="text-xs text-slate-800 leading-relaxed">
-                  <strong>Atelier de simulation Sandbox locale :</strong> vérifiez l’enregistrement de la file de transactions, des erreurs de communication et des notifications webhook sans aucun débit et sans modifier l’abonnement réel.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="secondary"
-                    loading={busy}
-                    onClick={() => void handleSimulateSandbox('pending')}
-                  >
-                    Simuler attente
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    loading={busy}
-                    onClick={() => void handleSimulateSandbox('success')}
-                  >
-                    Simuler succès Sandbox
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    loading={busy}
-                    onClick={() => void handleSimulateSandbox('failed')}
-                  >
-                    Simuler échec USSD
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    loading={busy}
-                    onClick={() => void handleSimulateSandbox('communication_error')}
-                  >
-                    Simuler erreur réseau
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
-              <div className="rounded-xl border border-slate-200 p-4 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                  <Activity className="w-4 h-4 text-teal-800" aria-hidden="true" />
-                  <span>Éléments attendus de la documentation officielle SasPay</span>
-                </div>
-                <ul className="space-y-1 text-xs text-slate-600 list-disc list-inside">
-                  {SASPAY_OFFICIAL_DOC_CHECKLIST.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-                {missingConfigItems.length > 0 && (
-                  <p className="text-xs text-amber-800 pt-1">
-                    Variables serveur actuellement manquantes : {missingConfigItems.join(', ')}
-                  </p>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-slate-200 p-4 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                  <Webhook className="w-4 h-4 text-teal-800" aria-hidden="true" />
-                  <span>Journal des notifications Webhook ({webhookEvents.length})</span>
-                </div>
-                {webhookEvents.length === 0 ? (
-                  <p className="text-xs text-slate-500">
-                    Aucune notification webhook enregistrée pour l’instant.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto">
-                    {webhookEvents.slice(0, 8).map((ev) => (
-                      <div key={ev.id} className="py-2 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-900">
-                            {ev.event_type} ({ev.environment.toUpperCase()})
-                          </span>
-                          <SemanticStatusText
-                            tone={
-                              ev.processing_status === 'verified'
-                                ? 'success'
-                                : ev.processing_status === 'rejected' || ev.processing_status === 'error'
-                                  ? 'danger'
-                                  : 'neutral'
-                            }
-                            label={`${ev.processing_status} · ${ev.signature_valid ? 'Signature OK' : 'Signature refusée'}`}
-                          />
-                        </div>
-                        <p className="text-slate-500">{formatDateTimeFR(ev.received_at)}</p>
-                        {ev.error_message && (
-                          <p className="text-red-700 mt-0.5">{ev.error_message}</p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </section>
         </div>
       )}
     </AppShellLayout>
