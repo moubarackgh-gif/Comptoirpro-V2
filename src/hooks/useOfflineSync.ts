@@ -12,7 +12,7 @@ import { listSyncQueueItems, type OfflineSyncItem } from '../offline/db';
 import { invalidateWorkspaceCache } from '../services/commercialStore';
 
 export function useOfflineSync(onAfterSync?: () => void) {
-  const { organization, configured } = useAuth();
+  const { organization, configured, session } = useAuth();
   const isOnline = useOnlineStatus();
   const [items, setItems] = useState<OfflineSyncItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -83,16 +83,44 @@ export function useOfflineSync(onAfterSync?: () => void) {
 
   useEffect(() => {
     void refreshQueue();
-  }, [refreshQueue]);
+    if (typeof window === 'undefined') return;
 
-  // Synchronisation automatique au retour du réseau si Supabase est configuré
+    const refreshOnQueueChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ organizationId?: string }>).detail;
+      if (!detail?.organizationId || detail.organizationId === orgId) {
+        void refreshQueue();
+      }
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refreshQueue();
+    };
+
+    window.addEventListener('comptoirpro:sync-queue-updated', refreshOnQueueChange);
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshQueue();
+    }, 30_000);
+
+    return () => {
+      window.removeEventListener('comptoirpro:sync-queue-updated', refreshOnQueueChange);
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+      window.clearInterval(poll);
+    };
+  }, [refreshQueue, orgId]);
+
+  // Synchronisation automatique : retour réseau, ouverture de l'app, file modifiée,
+  // reprise périodique des échecs temporaires. Jamais de boucle après expiration de session.
   useEffect(() => {
-    if (!orgId || !configured || !isOnline) return;
-    const hasPending = items.some((i) => i.status === 'pending' || i.status === 'local');
-    if (hasPending && !syncing) {
-      void triggerManualSync();
-    }
-  }, [isOnline, configured, orgId, items, syncing, triggerManualSync]);
+    if (!orgId || !configured || !session || !isOnline || syncing || lastSummary?.sessionExpired) return;
+    const now = Date.now();
+    const hasRunnable = items.some((item) => {
+      if (item.status === 'pending' || item.status === 'local') return true;
+      return item.status === 'failed' && (!item.next_retry_at || new Date(item.next_retry_at).getTime() <= now);
+    });
+    if (hasRunnable) void triggerManualSync();
+  }, [isOnline, configured, session, orgId, items, syncing, lastSummary?.sessionExpired, triggerManualSync]);
 
   const pendingCount = items.filter(
     (i) => i.status === 'local' || i.status === 'pending' || i.status === 'failed'
