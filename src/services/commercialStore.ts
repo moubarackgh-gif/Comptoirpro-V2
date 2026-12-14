@@ -2100,73 +2100,102 @@ export async function saveRoom(
   input: { id?: string; room_number: string; category: string; nightly_rate_fcfa: number; status?: RoomStatus; notes?: string }
 ): Promise<Room> {
   const supabase = getSupabaseClient();
-  if (supabase && isSupabaseConfigured) {
-    if (input.id) {
+  const useRemote = Boolean(supabase && isSupabaseConfigured);
+  const roomId = input.id ?? makeUuid();
+
+  if (useRemote && supabase && isBrowserOnline()) {
+    try {
+      if (input.id) {
+        const { data, error } = await supabase
+          .from('rooms')
+          .update({
+            room_number: input.room_number.trim(),
+            category: input.category.trim(),
+            nightly_rate_fcfa: Math.round(input.nightly_rate_fcfa),
+            status: input.status,
+            notes: input.notes,
+          })
+          .eq('id', input.id)
+          .eq('organization_id', orgId)
+          .select('*')
+          .single();
+        if (error) throw error;
+        return data as Room;
+      }
       const { data, error } = await supabase
         .from('rooms')
-        .update({
+        .insert({
+          id: roomId,
+          organization_id: orgId,
           room_number: input.room_number.trim(),
           category: input.category.trim(),
           nightly_rate_fcfa: Math.round(input.nightly_rate_fcfa),
-          status: input.status,
+          status: input.status ?? 'libre',
           notes: input.notes,
         })
-        .eq('id', input.id)
-        .eq('organization_id', orgId)
         .select('*')
         .single();
-      if (error) throw normalizeAppError(error);
+      if (error) throw error;
       return data as Room;
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw normalizeAppError(err);
     }
-    const { data, error } = await supabase
-      .from('rooms')
-      .insert({
-        organization_id: orgId,
-        room_number: input.room_number.trim(),
-        category: input.category.trim(),
-        nightly_rate_fcfa: Math.round(input.nightly_rate_fcfa),
-        status: input.status ?? 'libre',
-        notes: input.notes,
-      })
-      .select('*')
-      .single();
-    if (error) throw normalizeAppError(error);
-    return data as Room;
   }
 
-  const snap = await loadLocalWorkspace(orgId);
+  const snap = useRemote ? await loadCachedWorkspace(orgId) : await loadLocalWorkspace(orgId);
+  if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau.');
   assertLocalOpsAllowed(snap);
+  let room: Room;
   if (input.id) {
-    const room = snap.rooms.find((r) => r.id === input.id);
-    if (!room) throw new Error('Chambre introuvable.');
-    // Empêche de libérer manuellement une chambre ayant un séjour actif
-    if (room.status === 'occupee' && input.status && input.status !== 'occupee') {
-      const hasActiveStay = snap.stays.some((s) => s.room_id === room.id && s.status === 'active');
-      if (hasActiveStay) {
-        throw new Error('Enregistrez d’abord le départ du client avant de changer l’état de cette chambre.');
-      }
+    const existing = snap.rooms.find((candidate) => candidate.id === input.id);
+    if (!existing) throw new Error('Chambre introuvable.');
+    if (existing.status === 'occupee' && input.status && input.status !== 'occupee') {
+      const hasActiveStay = snap.stays.some((stay) => stay.room_id === existing.id && stay.status === 'active');
+      if (hasActiveStay) throw new Error('Enregistrez d’abord le départ du client avant de changer l’état de cette chambre.');
     }
-    room.room_number = input.room_number.trim();
-    room.category = input.category.trim();
-    room.nightly_rate_fcfa = Math.round(input.nightly_rate_fcfa);
-    if (input.status) room.status = input.status;
-    room.notes = input.notes;
-    await saveLocalWorkspace(orgId, snap);
-    return room;
+    existing.room_number = input.room_number.trim();
+    existing.category = input.category.trim();
+    existing.nightly_rate_fcfa = Math.round(input.nightly_rate_fcfa);
+    if (input.status) existing.status = input.status;
+    existing.notes = input.notes;
+    room = existing;
+  } else {
+    room = {
+      id: roomId,
+      organization_id: orgId,
+      room_number: input.room_number.trim(),
+      category: input.category.trim(),
+      nightly_rate_fcfa: Math.round(input.nightly_rate_fcfa),
+      status: input.status ?? 'libre',
+      notes: input.notes,
+      is_active: true,
+    };
+    snap.rooms.push(room);
   }
 
-  const room: Room = {
-    id: makeUuid(),
-    organization_id: orgId,
-    room_number: input.room_number.trim(),
-    category: input.category.trim(),
-    nightly_rate_fcfa: Math.round(input.nightly_rate_fcfa),
-    status: input.status ?? 'libre',
-    notes: input.notes,
-    is_active: true,
-  };
-  snap.rooms.push(room);
-  await saveLocalWorkspace(orgId, snap);
+  if (useRemote) {
+    await saveCachedWorkspace(orgId, snap);
+    const row = {
+      id: room.id,
+      organization_id: orgId,
+      room_number: room.room_number,
+      category: room.category,
+      nightly_rate_fcfa: room.nightly_rate_fcfa,
+      status: room.status,
+      notes: room.notes ?? null,
+      is_active: room.is_active,
+    };
+    await enqueueOfflineOperation({
+      organizationId: orgId,
+      operation: 'upsert_master_record',
+      label: `Chambre ${room.room_number}`,
+      payload: { table: 'rooms', mode: input.id ? 'update' : 'upsert', row },
+      idempotencyKey: `room:${room.id}:${room.room_number}:${room.nightly_rate_fcfa}:${room.status}`,
+      initialStatus: 'pending',
+    });
+  } else {
+    await saveLocalWorkspace(orgId, snap);
+  }
   return room;
 }
 
