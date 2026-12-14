@@ -1523,47 +1523,80 @@ export async function saveRestaurantTable(
   tableId?: string
 ): Promise<RestaurantTable> {
   const supabase = getSupabaseClient();
-  if (supabase && isSupabaseConfigured) {
-    if (tableId) {
+  const useRemote = Boolean(supabase && isSupabaseConfigured);
+  const now = new Date().toISOString();
+
+  if (useRemote && supabase && isBrowserOnline()) {
+    try {
+      if (tableId) {
+        const { data, error } = await supabase
+          .from('restaurant_tables')
+          .update({ name: name.trim(), seats })
+          .eq('id', tableId)
+          .eq('organization_id', orgId)
+          .select('*')
+          .single();
+        if (error) throw error;
+        return data as RestaurantTable;
+      }
       const { data, error } = await supabase
         .from('restaurant_tables')
-        .update({ name: name.trim(), seats })
-        .eq('id', tableId)
-        .eq('organization_id', orgId)
+        .insert({ organization_id: orgId, name: name.trim(), seats })
         .select('*')
         .single();
-      if (error) throw normalizeAppError(error);
+      if (error) throw error;
       return data as RestaurantTable;
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw normalizeAppError(err);
     }
-    const { data, error } = await supabase
-      .from('restaurant_tables')
-      .insert({ organization_id: orgId, name: name.trim(), seats })
-      .select('*')
-      .single();
-    if (error) throw normalizeAppError(error);
-    return data as RestaurantTable;
   }
 
-  const snap = await loadLocalWorkspace(orgId);
+  const snap = useRemote ? await loadCachedWorkspace(orgId) : await loadLocalWorkspace(orgId);
+  if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau.');
   assertLocalOpsAllowed(snap);
+
+  let table: RestaurantTable;
   if (tableId) {
-    const tbl = snap.restaurantTables.find((t) => t.id === tableId);
-    if (!tbl) throw new Error('Table introuvable.');
-    tbl.name = name.trim();
-    tbl.seats = seats;
-    await saveLocalWorkspace(orgId, snap);
-    return tbl;
+    const existing = snap.restaurantTables.find((candidate) => candidate.id === tableId);
+    if (!existing) throw new Error('Table introuvable.');
+    existing.name = name.trim();
+    existing.seats = Math.max(1, seats);
+    table = existing;
+  } else {
+    table = {
+      id: makeUuid(),
+      organization_id: orgId,
+      name: name.trim(),
+      seats: Math.max(1, seats),
+      status: 'libre',
+      current_order_id: null,
+    };
+    snap.restaurantTables.push(table);
   }
-  const table: RestaurantTable = {
-    id: makeUuid(),
-    organization_id: orgId,
-    name: name.trim(),
-    seats: Math.max(1, seats),
-    status: 'libre',
-    current_order_id: null,
-  };
-  snap.restaurantTables.push(table);
-  await saveLocalWorkspace(orgId, snap);
+
+  if (useRemote) {
+    await saveCachedWorkspace(orgId, snap);
+    await enqueueOfflineOperation({
+      organizationId: orgId,
+      operation: 'upsert_restaurant_table',
+      label: `Table ${table.name} · ${table.seats} places`,
+      payload: {
+        row: {
+          id: table.id,
+          organization_id: orgId,
+          name: table.name,
+          seats: table.seats,
+          status: table.status,
+          current_order_id: table.current_order_id,
+          is_active: true,
+        },
+      },
+      idempotencyKey: `restaurant-table:${table.id}:${table.name}:${table.seats}`,
+      initialStatus: 'pending',
+    });
+  } else {
+    await saveLocalWorkspace(orgId, snap);
+  }
   return table;
 }
 
