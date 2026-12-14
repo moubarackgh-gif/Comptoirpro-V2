@@ -192,7 +192,12 @@ export const executeSupabaseSyncItem: SyncOperationExecutor = async (item) => {
           await updateRow(supabase.from('credit_customers').upsert(row as never, { onConflict: 'id' }));
           break;
         case 'restaurant_tables':
-          await updateRow(supabase.from('restaurant_tables').upsert(row as never, { onConflict: 'id' }));
+          if (mode === 'update') {
+            const { id, organization_id, ...values } = row;
+            await updateRow(supabase.from('restaurant_tables').update(values as never).eq('id', String(id)).eq('organization_id', String(organization_id)));
+          } else {
+            await updateRow(supabase.from('restaurant_tables').upsert(row as never, { onConflict: 'id' }));
+          }
           break;
         case 'rooms':
           await updateRow(supabase.from('rooms').upsert(row as never, { onConflict: 'id' }));
