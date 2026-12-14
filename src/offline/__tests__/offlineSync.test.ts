@@ -7,6 +7,7 @@ import {
   loadCachedWorkspace,
   resetOfflineMemoryStoresForTests,
   saveCachedWorkspace,
+  putSyncQueueItem,
 } from '../db.ts';
 import {
   SYNC_STATUS_LABELS,
@@ -232,4 +233,50 @@ test('6. Cache snapshot local & purge complète à la déconnexion', async () =>
   await clearTenantCacheOnLogout();
   assert.equal(await loadCachedWorkspace(ORG_ID), null);
   assert.equal((await listSyncQueueItems(ORG_ID)).length, 0);
+});
+
+test('7. Une synchronisation interrompue par fermeture de l’application est reprise', async () => {
+  const { item } = await enqueueOfflineOperation({
+    organizationId: ORG_ID,
+    operation: 'bar_sale',
+    label: 'Vente en attente après fermeture',
+    payload: {},
+    idempotencyKey: 'idem-stale-sync',
+  });
+  await putSyncQueueItem({
+    ...item,
+    status: 'syncing',
+    updated_at: new Date(Date.now() - 3 * 60_000).toISOString(),
+  });
+
+  const result = await processSyncQueue(ORG_ID, {
+    isOnline: true,
+    executor: async () => undefined,
+  });
+
+  assert.equal(result.syncedCount, 1);
+  assert.equal((await listSyncQueueItems(ORG_ID))[0].status, 'synced');
+});
+
+test('8. Un échec réseau temporaire respecte le délai avant nouvelle tentative automatique', async () => {
+  await enqueueOfflineOperation({
+    organizationId: ORG_ID,
+    operation: 'record_expense',
+    label: 'Dépense à synchroniser',
+    payload: {},
+    idempotencyKey: 'idem-retry-backoff',
+  });
+
+  const failed = await processSyncQueue(ORG_ID, {
+    isOnline: true,
+    executor: async () => { throw new Error('Failed to fetch'); },
+  });
+  assert.equal(failed.failedCount, 1);
+
+  const retryTooSoon = await processSyncQueue(ORG_ID, {
+    isOnline: true,
+    executor: async () => undefined,
+  });
+  assert.equal(retryTooSoon.processed, 0);
+  assert.equal((await listSyncQueueItems(ORG_ID))[0].status, 'failed');
 });
