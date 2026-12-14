@@ -147,6 +147,20 @@ export const executeSupabaseSyncItem: SyncOperationExecutor = async (item) => {
 
   const p = item.payload;
   switch (item.operation) {
+    case 'delete_master_record': {
+      const table = String(p.table ?? '');
+      const rowId = String(p.id ?? '');
+      if (table !== 'products' || !rowId) {
+        throw new Error('Suppression hors ligne non autorisée pour ce type de donnée.');
+      }
+      const { error } = await supabase
+        .from('products')
+        .delete()
+        .eq('id', rowId)
+        .eq('organization_id', item.organization_id);
+      if (error) throw error;
+      return;
+    }
     case 'upsert_master_record': {
       const table = String(p.table ?? '');
       const row = p.row as Record<string, unknown>;
