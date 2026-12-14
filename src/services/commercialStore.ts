@@ -2501,32 +2501,72 @@ export async function extendGuestStay(
 ): Promise<Stay> {
   if (additionalNights < 1) throw new Error('Ajoutez au moins 1 nuit.');
   const supabase = getSupabaseClient();
-  if (supabase && isSupabaseConfigured) {
-    const { data: stay } = await supabase.from('stays').select('*').eq('id', stayId).single();
-    if (!stay) throw new Error('Séjour introuvable.');
-    const nextNights = stay.nights_count + additionalNights;
-    const nextTotal = stay.nightly_rate_fcfa * nextNights;
-    const { data: updated, error } = await supabase
-      .from('stays')
-      .update({
-        nights_count: nextNights,
-        total_amount_fcfa: nextTotal,
-        expected_check_out_at: newExpectedOutIso,
-      })
-      .eq('id', stayId)
-      .select('*, payments:stay_payments(*)')
-      .single();
-    if (error) throw normalizeAppError(error);
-    return updated as Stay;
+  const useRemote = Boolean(supabase && isSupabaseConfigured);
+
+  if (useRemote && supabase && isBrowserOnline()) {
+    try {
+      const { data: stay, error: stayError } = await supabase
+        .from('stays')
+        .select('*')
+        .eq('id', stayId)
+        .eq('organization_id', orgId)
+        .single();
+      if (stayError) throw stayError;
+      if (!stay) throw new Error('Séjour introuvable.');
+      const nextNights = stay.nights_count + additionalNights;
+      const nextTotal = stay.nightly_rate_fcfa * nextNights;
+      const { data: updated, error } = await supabase
+        .from('stays')
+        .update({
+          nights_count: nextNights,
+          total_amount_fcfa: nextTotal,
+          expected_check_out_at: newExpectedOutIso,
+        })
+        .eq('id', stayId)
+        .eq('organization_id', orgId)
+        .select('*, payments:stay_payments(*)')
+        .single();
+      if (error) throw error;
+      return updated as Stay;
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw normalizeAppError(err);
+    }
   }
 
-  const snap = await loadLocalWorkspace(orgId);
-  const stay = snap.stays.find((s) => s.id === stayId && s.status === 'active');
-  if (!stay) throw new Error('Séjour introuvable.');
+  const snap = useRemote ? await loadCachedWorkspace(orgId) : await loadLocalWorkspace(orgId);
+  if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau.');
+  assertLocalOpsAllowed(snap);
+  const stay = snap.stays.find((item) => item.id === stayId && item.status === 'active');
+  if (!stay) throw new Error('Séjour introuvable ou déjà clôturé.');
   stay.nights_count += additionalNights;
   stay.total_amount_fcfa = stay.nightly_rate_fcfa * stay.nights_count;
   stay.expected_check_out_at = newExpectedOutIso;
-  await saveLocalWorkspace(orgId, snap);
+  stay.updated_at = new Date().toISOString();
+
+  if (useRemote) {
+    await saveCachedWorkspace(orgId, snap);
+    await enqueueOfflineOperation({
+      organizationId: orgId,
+      operation: 'upsert_master_record',
+      label: `Prolongation séjour · ${stay.guest_full_name} (+${additionalNights} nuit(s))`,
+      payload: {
+        table: 'stays',
+        mode: 'update',
+        row: {
+          id: stay.id,
+          organization_id: orgId,
+          nights_count: stay.nights_count,
+          total_amount_fcfa: stay.total_amount_fcfa,
+          expected_check_out_at: stay.expected_check_out_at,
+          updated_at: stay.updated_at,
+        },
+      },
+      idempotencyKey: `stay-extension:${stay.id}:${stay.updated_at}`,
+      initialStatus: 'pending',
+    });
+  } else {
+    await saveLocalWorkspace(orgId, snap);
+  }
   return stay;
 }
 
