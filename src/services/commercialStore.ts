@@ -2317,76 +2317,84 @@ export async function checkInGuest(
   }
 ): Promise<Stay> {
   const supabase = getSupabaseClient();
-  if (supabase && isSupabaseConfigured) {
-    const { data: stayId, error } = await supabase.rpc('check_in_room', {
-      p_room_id: input.roomId,
-      p_guest_full_name: input.guestFullName,
-      p_guest_birth_date: input.guestBirthDate || null,
-      p_guest_phone: input.guestPhone,
-      p_guest_id_info: input.guestIdInfo || null,
-      p_expected_check_out_at: input.expectedCheckOutAt,
-      p_nightly_rate_fcfa: Math.round(input.nightlyRateFcfa),
-      p_nights_count: Math.max(1, input.nightsCount),
-      p_advance_fcfa: Math.max(0, Math.round(input.advanceFcfa)),
-      p_payment_method: input.paymentMethod,
-      p_observations: input.observations || null,
-      p_idempotency_key: makeUuid(),
-    });
-    if (error) throw normalizeAppError(error);
-    const { data: stayRow } = await supabase
-      .from('stays')
-      .select('*, payments:stay_payments(*)')
-      .eq('id', stayId)
-      .single();
-    return stayRow as Stay;
+  const useRemote = Boolean(supabase && isSupabaseConfigured);
+  const idempotencyKey = makeUuid();
+
+  if (useRemote && supabase && isBrowserOnline()) {
+    try {
+      const { data: stayId, error } = await supabase.rpc('check_in_room', {
+        p_room_id: input.roomId,
+        p_guest_full_name: input.guestFullName,
+        p_guest_birth_date: input.guestBirthDate || null,
+        p_guest_phone: input.guestPhone,
+        p_guest_id_info: input.guestIdInfo || null,
+        p_expected_check_out_at: input.expectedCheckOutAt,
+        p_nightly_rate_fcfa: Math.round(input.nightlyRateFcfa),
+        p_nights_count: Math.max(1, input.nightsCount),
+        p_advance_fcfa: Math.max(0, Math.round(input.advanceFcfa)),
+        p_payment_method: input.paymentMethod,
+        p_observations: input.observations || null,
+        p_idempotency_key: idempotencyKey,
+      });
+      if (error) throw error;
+      const { data: stayRow, error: readError } = await supabase
+        .from('stays')
+        .select('*, payments:stay_payments(*)')
+        .eq('id', stayId)
+        .eq('organization_id', orgId)
+        .single();
+      if (readError) throw readError;
+      return stayRow as Stay;
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw normalizeAppError(err);
+    }
   }
 
-  const snap = await loadLocalWorkspace(orgId);
+  const advance = Math.max(0, Math.round(input.advanceFcfa));
+  if (useRemote && advance === 0) {
+    throw new Error('Pour éviter toute double création de séjour, un check-in sans avance nécessite une connexion réseau. Les check-in avec avance peuvent être enregistrés hors ligne et synchronisés.');
+  }
+
+  const snap = useRemote ? await loadCachedWorkspace(orgId) : await loadLocalWorkspace(orgId);
+  if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau.');
   assertLocalOpsAllowed(snap);
-  const room = snap.rooms.find((r) => r.id === input.roomId);
+  const room = snap.rooms.find((item) => item.id === input.roomId);
   if (!room) throw new Error('Chambre introuvable.');
   if (room.status !== 'libre') {
     throw new Error(`Occupation impossible : la chambre ${room.room_number} est actuellement « ${room.status} ».`);
   }
-  const activeExisting = snap.stays.some((s) => s.room_id === room.id && s.status === 'active');
-  if (activeExisting) {
+  if (snap.stays.some((stay) => stay.room_id === room.id && stay.status === 'active')) {
     throw new Error('Double occupation bloquée : un séjour est déjà actif sur cette chambre.');
   }
 
   const nights = Math.max(1, Math.floor(input.nightsCount));
   const totalAmount = Math.round(input.nightlyRateFcfa) * nights;
-  const advance = Math.max(0, Math.round(input.advanceFcfa));
-  if (advance > totalAmount) {
-    throw new Error('L’avance ne peut pas dépasser le montant total du séjour.');
-  }
+  if (advance > totalAmount) throw new Error('L’avance ne peut pas dépasser le montant total du séjour.');
 
   const openReg = snap.cashRegisters.find(
-    (r) => r.module === BusinessModule.HEBERGEMENT && r.status === 'open'
+    (register) => register.module === BusinessModule.HEBERGEMENT && register.status === 'open'
   );
-  if (advance > 0 && !openReg) {
-    throw new Error('Veuillez ouvrir la caisse Hébergement pour encaisser une avance.');
-  }
+  if (advance > 0 && !openReg) throw new Error('Veuillez ouvrir la caisse Hébergement pour encaisser une avance.');
 
   const now = new Date().toISOString();
   const stayId = makeUuid();
   const payments = advance > 0
-    ? [
-        {
-          id: makeUuid(),
-          stay_id: stayId,
-          payment_method: input.paymentMethod,
-          amount_fcfa: advance,
-          notes: 'Avance à l’arrivée',
-          actor_id: actorId,
-          created_at: now,
-        },
-      ]
+    ? [{
+        id: makeUuid(),
+        stay_id: stayId,
+        payment_method: input.paymentMethod,
+        amount_fcfa: advance,
+        notes: 'Avance à l’arrivée',
+        actor_id: actorId,
+        created_at: now,
+      }]
     : [];
 
   if (advance > 0 && openReg) {
     if (input.paymentMethod === 'especes') openReg.sales_cash_fcfa += advance;
     if (input.paymentMethod === 'mobile_money') openReg.sales_mobile_money_fcfa += advance;
     if (input.paymentMethod === 'carte') openReg.sales_card_fcfa += advance;
+    if (input.paymentMethod === 'ardoise') openReg.sales_credit_fcfa += advance;
     openReg.theoretical_closing_fcfa = computeRegisterTheoretical(openReg);
   }
 
@@ -2413,7 +2421,32 @@ export async function checkInGuest(
     created_at: now,
   };
   snap.stays.unshift(stay);
-  await saveLocalWorkspace(orgId, snap);
+
+  if (useRemote) {
+    await saveCachedWorkspace(orgId, snap);
+    await enqueueOfflineOperation({
+      organizationId: orgId,
+      operation: 'check_in_guest',
+      label: `Arrivée · ${stay.guest_full_name} · Chambre ${room.room_number}`,
+      payload: {
+        roomId: input.roomId,
+        guestFullName: input.guestFullName,
+        guestBirthDate: input.guestBirthDate ?? null,
+        guestPhone: input.guestPhone,
+        guestIdInfo: input.guestIdInfo ?? null,
+        expectedCheckOutAt: input.expectedCheckOutAt,
+        nightlyRateFcfa: Math.round(input.nightlyRateFcfa),
+        nightsCount: nights,
+        advanceFcfa: advance,
+        paymentMethod: input.paymentMethod,
+        observations: input.observations ?? null,
+      },
+      idempotencyKey,
+      initialStatus: 'pending',
+    });
+  } else {
+    await saveLocalWorkspace(orgId, snap);
+  }
   return stay;
 }
 
