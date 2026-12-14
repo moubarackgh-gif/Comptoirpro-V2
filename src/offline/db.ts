@@ -37,6 +37,7 @@ export interface OfflineSyncItem {
   synced_at?: string;
   created_at: string;
   updated_at: string;
+  next_retry_at?: string;
 }
 
 interface ComptoirProDB extends DBSchema {
