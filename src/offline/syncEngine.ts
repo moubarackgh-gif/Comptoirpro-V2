@@ -311,6 +311,30 @@ export const executeSupabaseSyncItem: SyncOperationExecutor = async (item) => {
       if (error) throw error;
       return;
     }
+    case 'restaurant_order_transition': {
+      const order = p.order as Record<string, unknown>;
+      const table = p.table as Record<string, unknown> | null;
+      if (!order?.id || order.organization_id !== item.organization_id) {
+        throw new Error('Transition locale invalide : commande introuvable.');
+      }
+      const { id, organization_id, ...orderValues } = order;
+      const { error: orderError } = await supabase
+        .from('restaurant_orders')
+        .update(orderValues as never)
+        .eq('id', String(id))
+        .eq('organization_id', String(organization_id));
+      if (orderError) throw orderError;
+      if (table?.id) {
+        const { id: tableId, organization_id: tableOrgId, ...tableValues } = table;
+        const { error: tableError } = await supabase
+          .from('restaurant_tables')
+          .update(tableValues as never)
+          .eq('id', String(tableId))
+          .eq('organization_id', String(tableOrgId));
+        if (tableError) throw tableError;
+      }
+      return;
+    }
     case 'upsert_restaurant_table': {
       const row = p.row as Record<string, unknown>;
       if (!row || !row.id || row.organization_id !== item.organization_id) {
