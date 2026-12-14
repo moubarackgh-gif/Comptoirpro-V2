@@ -743,7 +743,8 @@ export async function archiveOrDeleteProduct(
   const snap = useRemote ? await loadCachedWorkspace(orgId) : await loadLocalWorkspace(orgId);
   if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau.');
   assertLocalOpsAllowed(snap);
-  const hasMovements = snap.stockMovements.some((movement) => movement.product_id === productId);
+  // Le cache distant ne contient qu'un historique récent : hors ligne, archiver est plus sûr que supprimer.
+  const hasMovements = useRemote || snap.stockMovements.some((movement) => movement.product_id === productId);
   const product = snap.products.find((item) => item.id === productId);
   if (!product) throw new Error('Produit introuvable.');
 
