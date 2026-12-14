@@ -12,6 +12,7 @@ export type OfflineSyncStatus =
 
 export type OfflineOperationType =
   | 'delete_master_record'
+  | 'check_in_guest'
   | 'upsert_master_record'
   | 'open_register'
   | 'close_register'
