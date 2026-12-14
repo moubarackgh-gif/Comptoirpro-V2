@@ -340,10 +340,21 @@ export async function loadWorkspaceSnapshot(
         supabase.from('historical_financial_summaries').select('*').eq('organization_id', orgId).eq('is_active', true).order('period_month', { ascending: false }),
       ]);
 
-      if (prodsRes.error && isNetworkFailure(prodsRes.error)) {
-        const cached = await loadCachedWorkspace(orgId);
-        if (cached) return cached;
-        throw normalizeAppError(prodsRes.error);
+      const queryResults = [
+        catsRes, prodsRes, suppRes, poRes, movRes, custRes, ledgerRes,
+        regRes, expRes, barSalesRes, tablesRes, ordersRes, roomsRes,
+        staysRes, subRes, saspayRes, histRes,
+      ];
+      const queryError = queryResults.find((result) => result.error)?.error;
+      if (queryError) {
+        if (isNetworkFailure(queryError)) {
+          const cached = await loadCachedWorkspace(orgId);
+          if (cached) {
+            snapshotMemoryCache.set(orgId, { snapshot: cached, fetchedAtMs: Date.now() });
+            return cached;
+          }
+        }
+        throw normalizeAppError(queryError);
       }
 
       const quote = getSubscriptionQuote(enabledModules.length > 0 ? enabledModules : [BusinessModule.BAR]);
