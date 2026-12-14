@@ -1695,7 +1695,7 @@ export async function saveRestaurantTable(
           is_active: true,
         },
       },
-      idempotencyKey: `restaurant-table:${table.id}:${table.name}:${table.seats}`,
+      idempotencyKey: `restaurant-table:${table.id}:${makeUuid()}`,
       initialStatus: 'pending',
     });
   } else {
@@ -2226,7 +2226,7 @@ export async function saveRoom(
       operation: 'upsert_master_record',
       label: `Chambre ${room.room_number}`,
       payload: { table: 'rooms', mode: input.id ? 'update' : 'upsert', row },
-      idempotencyKey: `room:${room.id}:${room.room_number}:${room.nightly_rate_fcfa}:${room.status}`,
+      idempotencyKey: `room:${room.id}:${makeUuid()}`,
       initialStatus: 'pending',
     });
   } else {
