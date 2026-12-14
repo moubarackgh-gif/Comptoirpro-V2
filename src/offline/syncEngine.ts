@@ -254,6 +254,17 @@ export const executeSupabaseSyncItem: SyncOperationExecutor = async (item) => {
       if (error) throw error;
       return;
     }
+    case 'upsert_restaurant_table': {
+      const row = p.row as Record<string, unknown>;
+      if (!row || !row.id || row.organization_id !== item.organization_id) {
+        throw new Error('Table locale invalide : données de synchronisation incomplètes.');
+      }
+      const { error } = await supabase
+        .from('restaurant_tables')
+        .upsert(row, { onConflict: 'id' });
+      if (error) throw error;
+      return;
+    }
     case 'restaurant_order': {
       const order = p.order as Record<string, unknown>;
       const items = p.items as Array<Record<string, unknown>>;
