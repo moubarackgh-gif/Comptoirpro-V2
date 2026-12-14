@@ -146,6 +146,14 @@ export const executeSupabaseSyncItem: SyncOperationExecutor = async (item) => {
   }
 
   const p = item.payload;
+  const runIdempotentFinancialOperation = async () => {
+    const { error } = await supabase.rpc('apply_offline_sync_operation', {
+      p_idempotency_key: item.idempotency_key,
+      p_operation: item.operation,
+      p_payload: p,
+    });
+    if (error) throw error;
+  };
   switch (item.operation) {
     case 'delete_master_record': {
       const table = String(p.table ?? '');
@@ -224,42 +232,19 @@ export const executeSupabaseSyncItem: SyncOperationExecutor = async (item) => {
       return;
     }
     case 'open_register': {
-      const { error } = await supabase.rpc('open_cash_register', {
-        p_module: p.module,
-        p_opening_float_fcfa: p.openingFloatFcfa,
-      });
-      if (error) throw error;
+      await runIdempotentFinancialOperation();
       return;
     }
     case 'close_register': {
-      const { error } = await supabase.rpc('close_cash_register', {
-        p_register_id: p.registerId,
-        p_counted_closing_fcfa: p.countedFcfa,
-        p_cash_handover_fcfa: p.handoverFcfa,
-        p_notes: p.closingNotes ?? null,
-      });
-      if (error) throw error;
+      await runIdempotentFinancialOperation();
       return;
     }
     case 'record_expense': {
-      const { error } = await supabase.rpc('record_expense', {
-        p_module: p.module,
-        p_category: p.category,
-        p_description: p.description,
-        p_amount_fcfa: p.amountFcfa,
-        p_payment_method: p.paymentMethod,
-      });
-      if (error) throw error;
+      await runIdempotentFinancialOperation();
       return;
     }
     case 'adjust_stock': {
-      const { error } = await supabase.rpc('adjust_product_stock', {
-        p_product_id: p.productId,
-        p_delta: p.delta,
-        p_movement_type: p.movementType,
-        p_reason: p.reason,
-      });
-      if (error) throw error;
+      await runIdempotentFinancialOperation();
       return;
     }
     case 'receive_purchase_order': {
@@ -296,13 +281,7 @@ export const executeSupabaseSyncItem: SyncOperationExecutor = async (item) => {
       return;
     }
     case 'record_credit_payment': {
-      const { error } = await supabase.rpc('record_credit_payment', {
-        p_customer_id: p.customerId,
-        p_amount_fcfa: p.amountFcfa,
-        p_payment_method: p.paymentMethod,
-        p_notes: p.notes ?? null,
-      });
-      if (error) throw error;
+      await runIdempotentFinancialOperation();
       return;
     }
     case 'restaurant_payment': {
