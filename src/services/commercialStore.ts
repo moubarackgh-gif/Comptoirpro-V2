@@ -665,22 +665,44 @@ export async function toggleProductOutOfStock(
   isOutOfStock: boolean
 ): Promise<void> {
   const supabase = getSupabaseClient();
-  if (supabase && isSupabaseConfigured) {
-    const { error } = await supabase
-      .from('products')
-      .update({ is_out_of_stock: isOutOfStock })
-      .eq('id', productId)
-      .eq('organization_id', orgId);
-    if (error) throw normalizeAppError(error);
-    return;
+  const useRemote = Boolean(supabase && isSupabaseConfigured);
+  if (useRemote && supabase && isBrowserOnline()) {
+    try {
+      const { error } = await supabase
+        .from('products')
+        .update({ is_out_of_stock: isOutOfStock })
+        .eq('id', productId)
+        .eq('organization_id', orgId);
+      if (error) throw error;
+      return;
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw normalizeAppError(err);
+    }
   }
 
-  const snap = await loadLocalWorkspace(orgId);
-  const p = snap.products.find((x) => x.id === productId);
-  if (!p) throw new Error('Produit introuvable.');
-  p.is_out_of_stock = isOutOfStock;
-  p.updated_at = new Date().toISOString();
-  await saveLocalWorkspace(orgId, snap);
+  const snap = useRemote ? await loadCachedWorkspace(orgId) : await loadLocalWorkspace(orgId);
+  if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau.');
+  const product = snap.products.find((item) => item.id === productId);
+  if (!product) throw new Error('Produit introuvable.');
+  product.is_out_of_stock = isOutOfStock;
+  product.updated_at = new Date().toISOString();
+  if (useRemote) {
+    await saveCachedWorkspace(orgId, snap);
+    await enqueueOfflineOperation({
+      organizationId: orgId,
+      operation: 'upsert_master_record',
+      label: `Disponibilité · ${product.name}`,
+      payload: {
+        table: 'products',
+        mode: 'update',
+        row: { id: product.id, organization_id: orgId, is_out_of_stock: isOutOfStock, updated_at: product.updated_at },
+      },
+      idempotencyKey: `product-availability:${product.id}:${product.updated_at}`,
+      initialStatus: 'pending',
+    });
+  } else {
+    await saveLocalWorkspace(orgId, snap);
+  }
 }
 
 export async function archiveOrDeleteProduct(
@@ -688,45 +710,87 @@ export async function archiveOrDeleteProduct(
   productId: string
 ): Promise<'deleted' | 'archived'> {
   const supabase = getSupabaseClient();
-  if (supabase && isSupabaseConfigured) {
-    // Préserve l'historique comptable/stock : archive si des mouvements existent
-    const { count } = await supabase
-      .from('stock_movements')
-      .select('id', { count: 'exact', head: true })
-      .eq('organization_id', orgId)
-      .eq('product_id', productId);
-
-    if ((count ?? 0) > 0) {
+  const useRemote = Boolean(supabase && isSupabaseConfigured);
+  if (useRemote && supabase && isBrowserOnline()) {
+    try {
+      const { count, error: countError } = await supabase
+        .from('stock_movements')
+        .select('id', { count: 'exact', head: true })
+        .eq('organization_id', orgId)
+        .eq('product_id', productId);
+      if (countError) throw countError;
+      if ((count ?? 0) > 0) {
+        const { error } = await supabase
+          .from('products')
+          .update({ is_archived: true, is_available: false })
+          .eq('id', productId)
+          .eq('organization_id', orgId);
+        if (error) throw error;
+        return 'archived';
+      }
       const { error } = await supabase
         .from('products')
-        .update({ is_archived: true, is_available: false })
+        .delete()
         .eq('id', productId)
         .eq('organization_id', orgId);
-      if (error) throw normalizeAppError(error);
-      return 'archived';
+      if (error) throw error;
+      return 'deleted';
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw normalizeAppError(err);
     }
-    const { error } = await supabase
-      .from('products')
-      .delete()
-      .eq('id', productId)
-      .eq('organization_id', orgId);
-    if (error) throw normalizeAppError(error);
-    return 'deleted';
   }
 
-  const snap = await loadLocalWorkspace(orgId);
-  const hasMovements = snap.stockMovements.some((m) => m.product_id === productId);
+  const snap = useRemote ? await loadCachedWorkspace(orgId) : await loadLocalWorkspace(orgId);
+  if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau.');
+  assertLocalOpsAllowed(snap);
+  const hasMovements = snap.stockMovements.some((movement) => movement.product_id === productId);
+  const product = snap.products.find((item) => item.id === productId);
+  if (!product) throw new Error('Produit introuvable.');
+
   if (hasMovements) {
-    const prod = snap.products.find((p) => p.id === productId);
-    if (prod) {
-      prod.is_archived = true;
-      prod.is_available = false;
+    product.is_archived = true;
+    product.is_available = false;
+    product.updated_at = new Date().toISOString();
+    if (useRemote) {
+      await saveCachedWorkspace(orgId, snap);
+      await enqueueOfflineOperation({
+        organizationId: orgId,
+        operation: 'upsert_master_record',
+        label: `Archivage produit · ${product.name}`,
+        payload: {
+          table: 'products',
+          mode: 'update',
+          row: {
+            id: product.id,
+            organization_id: orgId,
+            is_archived: true,
+            is_available: false,
+            updated_at: product.updated_at,
+          },
+        },
+        idempotencyKey: `product-archive:${product.id}:${product.updated_at}`,
+        initialStatus: 'pending',
+      });
+    } else {
+      await saveLocalWorkspace(orgId, snap);
     }
-    await saveLocalWorkspace(orgId, snap);
     return 'archived';
   }
-  snap.products = snap.products.filter((p) => p.id !== productId);
-  await saveLocalWorkspace(orgId, snap);
+
+  snap.products = snap.products.filter((item) => item.id !== productId);
+  if (useRemote) {
+    await saveCachedWorkspace(orgId, snap);
+    await enqueueOfflineOperation({
+      organizationId: orgId,
+      operation: 'delete_master_record',
+      label: `Suppression produit · ${product.name}`,
+      payload: { table: 'products', id: productId },
+      idempotencyKey: `product-delete:${productId}:${makeUuid()}`,
+      initialStatus: 'pending',
+    });
+  } else {
+    await saveLocalWorkspace(orgId, snap);
+  }
   return 'deleted';
 }
 
