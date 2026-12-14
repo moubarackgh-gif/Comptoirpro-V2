@@ -1749,15 +1749,19 @@ export async function saveRestaurantTable(
       operation: 'upsert_restaurant_table',
       label: `Table ${table.name} · ${table.seats} places`,
       payload: {
-        row: {
-          id: table.id,
-          organization_id: orgId,
-          name: table.name,
-          seats: table.seats,
-          status: table.status,
-          current_order_id: table.current_order_id,
-          is_active: true,
-        },
+        table: 'restaurant_tables',
+        mode: tableId ? 'update' : 'upsert',
+        row: tableId
+          ? { id: table.id, organization_id: orgId, name: table.name, seats: table.seats }
+          : {
+              id: table.id,
+              organization_id: orgId,
+              name: table.name,
+              seats: table.seats,
+              status: table.status,
+              current_order_id: table.current_order_id ?? null,
+              is_active: true,
+            },
       },
       idempotencyKey: `restaurant-table:${table.id}:${makeUuid()}`,
       initialStatus: 'pending',
@@ -2275,16 +2279,26 @@ export async function saveRoom(
 
   if (useRemote) {
     await saveCachedWorkspace(orgId, snap);
-    const row = {
-      id: room.id,
-      organization_id: orgId,
-      room_number: room.room_number,
-      category: room.category,
-      nightly_rate_fcfa: room.nightly_rate_fcfa,
-      status: room.status,
-      notes: room.notes ?? null,
-      is_active: room.is_active,
-    };
+    const row = input.id
+      ? {
+          id: room.id,
+          organization_id: orgId,
+          room_number: room.room_number,
+          category: room.category,
+          nightly_rate_fcfa: room.nightly_rate_fcfa,
+          notes: room.notes ?? null,
+          ...(input.status ? { status: room.status } : {}),
+        }
+      : {
+          id: room.id,
+          organization_id: orgId,
+          room_number: room.room_number,
+          category: room.category,
+          nightly_rate_fcfa: room.nightly_rate_fcfa,
+          status: room.status,
+          notes: room.notes ?? null,
+          is_active: room.is_active,
+        };
     await enqueueOfflineOperation({
       organizationId: orgId,
       operation: 'upsert_master_record',
