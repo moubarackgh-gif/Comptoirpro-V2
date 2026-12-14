@@ -2538,10 +2538,10 @@ export async function extendGuestStay(
   assertLocalOpsAllowed(snap);
   const stay = snap.stays.find((item) => item.id === stayId && item.status === 'active');
   if (!stay) throw new Error('Séjour introuvable ou déjà clôturé.');
+  const operationTimestamp = new Date().toISOString();
   stay.nights_count += additionalNights;
   stay.total_amount_fcfa = stay.nightly_rate_fcfa * stay.nights_count;
   stay.expected_check_out_at = newExpectedOutIso;
-  stay.updated_at = new Date().toISOString();
 
   if (useRemote) {
     await saveCachedWorkspace(orgId, snap);
@@ -2558,10 +2558,10 @@ export async function extendGuestStay(
           nights_count: stay.nights_count,
           total_amount_fcfa: stay.total_amount_fcfa,
           expected_check_out_at: stay.expected_check_out_at,
-          updated_at: stay.updated_at,
+          updated_at: operationTimestamp,
         },
       },
-      idempotencyKey: `stay-extension:${stay.id}:${stay.updated_at}`,
+      idempotencyKey: `stay-extension:${stay.id}:${operationTimestamp}`,
       initialStatus: 'pending',
     });
   } else {
