@@ -57,8 +57,9 @@ export function useOfflineSync(onAfterSync?: () => void) {
         const summary = await retrySyncItem(orgId, itemId);
         setLastSummary(summary);
         await refreshQueue();
-        if (summary.syncedCount > 0 && onAfterSync) {
-          onAfterSync();
+        if (summary.syncedCount > 0) {
+          invalidateWorkspaceCache(orgId);
+          if (onAfterSync) onAfterSync();
         }
       } finally {
         setSyncing(false);
