@@ -1570,108 +1570,130 @@ export async function createRestaurantOrder(
   if (input.items.length === 0) throw new Error('Ajoutez au moins un plat ou article.');
 
   const supabase = getSupabaseClient();
-  if (supabase && isSupabaseConfigured) {
-    const orderNum = `RES-${Date.now().toString().slice(-6)}`;
-    // Vérification produits disponibles et non épuisés
-    const prodIds = input.items.map((i) => i.product_id);
-    const { data: prods } = await supabase
-      .from('products')
-      .select('*')
-      .in('id', prodIds)
-      .eq('organization_id', orgId);
+  const useRemote = Boolean(supabase && isSupabaseConfigured);
+  const orderId = makeUuid();
+  const now = new Date().toISOString();
+  const orderNumber = `RES-${Date.now().toString().slice(-8)}-${orderId.slice(0, 4).toUpperCase()}`;
 
-    const prodMap = new Map((prods ?? []).map((p) => [p.id, p as Product]));
-    let total = 0;
-    const itemRows = input.items.map((item) => {
-      const prod = prodMap.get(item.product_id);
-      if (!prod || !prod.is_available || prod.is_out_of_stock) {
-        throw new Error(`Le plat « ${prod?.name ?? 'inconnu'} » est épuisé ou indisponible.`);
-      }
-      const lineTotal = prod.sale_price_unit_fcfa * item.quantity;
-      total += lineTotal;
-      return {
-        organization_id: orgId,
-        product_id: prod.id,
-        product_name: prod.name,
-        quantity: item.quantity,
-        unit_price_fcfa: prod.sale_price_unit_fcfa,
-        line_total_fcfa: lineTotal,
-        notes: item.notes,
-      };
-    });
+  if (useRemote && supabase && isBrowserOnline()) {
+    try {
+      const productIds = input.items.map((item) => item.product_id);
+      const { data: products, error: productsError } = await supabase
+        .from('products')
+        .select('*')
+        .in('id', productIds)
+        .eq('organization_id', orgId);
+      if (productsError) throw productsError;
 
-    const { data: order, error } = await supabase
-      .from('restaurant_orders')
-      .insert({
+      const productMap = new Map((products ?? []).map((product) => [product.id, product as Product]));
+      let total = 0;
+      const itemRows = input.items.map((item) => {
+        const product = productMap.get(item.product_id);
+        if (!product || !product.is_available || product.is_out_of_stock || product.is_archived) {
+          throw new Error(`Le plat « ${product?.name ?? 'inconnu'} » est épuisé ou indisponible.`);
+        }
+        if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
+          throw new Error('La quantité commandée doit être un nombre entier positif.');
+        }
+        const lineTotal = product.sale_price_unit_fcfa * item.quantity;
+        total += lineTotal;
+        return {
+          id: makeUuid(),
+          organization_id: orgId,
+          order_id: orderId,
+          product_id: product.id,
+          product_name: product.name,
+          quantity: item.quantity,
+          unit_price_fcfa: product.sale_price_unit_fcfa,
+          line_total_fcfa: lineTotal,
+          notes: item.notes ?? null,
+        };
+      });
+
+      const orderRow = {
+        id: orderId,
         organization_id: orgId,
         table_id: input.tableId,
         service_mode: input.serviceMode,
-        order_number: orderNum,
+        order_number: orderNumber,
         status: 'en_attente',
-        notes: input.notes,
+        notes: input.notes ?? null,
         total_fcfa: total,
+        amount_paid_fcfa: 0,
+        locked_after_prep: false,
         actor_id: actorId,
-      })
-      .select('*')
-      .single();
-    if (error) throw normalizeAppError(error);
+        created_at: now,
+        updated_at: now,
+      };
+      const { error: orderError } = await supabase.from('restaurant_orders').insert(orderRow);
+      if (orderError) throw orderError;
+      const { error: itemsError } = await supabase.from('restaurant_order_items').insert(itemRows);
+      if (itemsError) throw itemsError;
 
-    await supabase
-      .from('restaurant_order_items')
-      .insert(itemRows.map((r) => ({ ...r, order_id: order.id })));
+      if (input.tableId) {
+        const { error: tableError } = await supabase
+          .from('restaurant_tables')
+          .update({ status: 'occupee', current_order_id: orderId })
+          .eq('id', input.tableId)
+          .eq('organization_id', orgId);
+        if (tableError) throw tableError;
+      }
 
-    if (input.tableId) {
-      await supabase
-        .from('restaurant_tables')
-        .update({ status: 'occupee', current_order_id: order.id })
-        .eq('id', input.tableId);
+      return {
+        ...orderRow,
+        table_name: undefined,
+        actor_name: actorName,
+        items: itemRows,
+      } as RestaurantOrder;
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw normalizeAppError(err);
     }
-
-    const { data: fullOrder } = await supabase
-      .from('restaurant_orders')
-      .select('*, items:restaurant_order_items(*)')
-      .eq('id', order.id)
-      .single();
-    return fullOrder as RestaurantOrder;
   }
 
-  const snap = await loadLocalWorkspace(orgId);
+  const snap = useRemote
+    ? await loadCachedWorkspace(orgId)
+    : await loadLocalWorkspace(orgId);
+  if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau pour préparer les données hors ligne.');
   assertLocalOpsAllowed(snap);
+
   let tableName: string | undefined;
   if (input.tableId) {
-    const tbl = snap.restaurantTables.find((t) => t.id === input.tableId);
-    if (!tbl) throw new Error('Table introuvable.');
-    tableName = tbl.name;
+    const table = snap.restaurantTables.find((candidate) => candidate.id === input.tableId);
+    if (!table) throw new Error('Table introuvable.');
+    if (table.status !== 'libre') throw new Error('Cette table est déjà occupée.');
+    tableName = table.name;
   }
 
   let total = 0;
   const orderItems: RestaurantOrderItem[] = [];
-  for (const reqItem of input.items) {
-    const prod = snap.products.find((p) => p.id === reqItem.product_id);
-    if (!prod || !prod.is_available || prod.is_out_of_stock) {
-      throw new Error(`L’article « ${prod?.name ?? 'sélectionné'} » est marqué ÉPUISÉ et ne peut plus être commandé.`);
+  for (const requested of input.items) {
+    const product = snap.products.find((candidate) => candidate.id === requested.product_id);
+    if (!product || product.module !== BusinessModule.RESTAURANT || !product.is_available || product.is_out_of_stock || product.is_archived) {
+      throw new Error(`L’article « ${product?.name ?? 'sélectionné'} » est épuisé ou indisponible.`);
     }
-    const lineTotal = prod.sale_price_unit_fcfa * reqItem.quantity;
+    if (!Number.isInteger(requested.quantity) || requested.quantity <= 0) {
+      throw new Error('La quantité commandée doit être un nombre entier positif.');
+    }
+    const lineTotal = product.sale_price_unit_fcfa * requested.quantity;
     total += lineTotal;
     orderItems.push({
       id: makeUuid(),
-      product_id: prod.id,
-      product_name: prod.name,
-      quantity: reqItem.quantity,
-      unit_price_fcfa: prod.sale_price_unit_fcfa,
+      product_id: product.id,
+      product_name: product.name,
+      quantity: requested.quantity,
+      unit_price_fcfa: product.sale_price_unit_fcfa,
       line_total_fcfa: lineTotal,
-      notes: reqItem.notes,
+      notes: requested.notes,
     });
   }
 
-  const now = new Date().toISOString();
   const order: RestaurantOrder = {
-    id: makeUuid(),
+    id: orderId,
     organization_id: orgId,
     table_id: input.tableId,
     table_name: tableName,
     service_mode: input.serviceMode,
-    order_number: `RES-${(snap.restaurantOrders.length + 1).toString().padStart(4, '0')}`,
+    order_number: orderNumber,
     status: 'en_attente',
     notes: input.notes,
     total_fcfa: total,
@@ -1685,13 +1707,52 @@ export async function createRestaurantOrder(
   };
 
   if (input.tableId) {
-    const tbl = snap.restaurantTables.find((t) => t.id === input.tableId)!;
-    tbl.status = 'occupee';
-    tbl.current_order_id = order.id;
+    const table = snap.restaurantTables.find((candidate) => candidate.id === input.tableId)!;
+    table.status = 'occupee';
+    table.current_order_id = order.id;
   }
-
   snap.restaurantOrders.unshift(order);
-  await saveLocalWorkspace(orgId, snap);
+
+  if (useRemote) {
+    await saveCachedWorkspace(orgId, snap);
+    const orderRow = {
+      id: order.id,
+      organization_id: orgId,
+      table_id: order.table_id,
+      service_mode: order.service_mode,
+      order_number: order.order_number,
+      status: order.status,
+      notes: order.notes ?? null,
+      total_fcfa: order.total_fcfa,
+      amount_paid_fcfa: order.amount_paid_fcfa,
+      locked_after_prep: order.locked_after_prep,
+      cancellation_reason: order.cancellation_reason ?? null,
+      actor_id: order.actor_id,
+      created_at: order.created_at,
+      updated_at: order.updated_at,
+    };
+    const itemRows = order.items.map((item) => ({
+      id: item.id,
+      organization_id: orgId,
+      order_id: order.id,
+      product_id: item.product_id,
+      product_name: item.product_name,
+      quantity: item.quantity,
+      unit_price_fcfa: item.unit_price_fcfa,
+      line_total_fcfa: item.line_total_fcfa,
+      notes: item.notes ?? null,
+    }));
+    await enqueueOfflineOperation({
+      organizationId: orgId,
+      operation: 'restaurant_order',
+      label: `Commande ${order.order_number} · ${total} FCFA`,
+      payload: { order: orderRow, items: itemRows, tableId: input.tableId },
+      idempotencyKey: `restaurant-order:${order.id}`,
+      initialStatus: 'pending',
+    });
+  } else {
+    await saveLocalWorkspace(orgId, snap);
+  }
   return order;
 }
 
