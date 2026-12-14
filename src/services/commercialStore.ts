@@ -815,18 +815,7 @@ export async function createSupplier(
   notes?: string
 ): Promise<Supplier> {
   const supabase = getSupabaseClient();
-  if (supabase && isSupabaseConfigured) {
-    const { data, error } = await supabase
-      .from('suppliers')
-      .insert({ organization_id: orgId, name: name.trim(), phone: phone.trim(), notes })
-      .select('*')
-      .single();
-    if (error) throw normalizeAppError(error);
-    return data as Supplier;
-  }
-
-  const snap = await loadLocalWorkspace(orgId);
-  assertLocalOpsAllowed(snap);
+  const useRemote = Boolean(supabase && isSupabaseConfigured);
   const supplier: Supplier = {
     id: makeUuid(),
     organization_id: orgId,
@@ -836,8 +825,38 @@ export async function createSupplier(
     is_active: true,
     created_at: new Date().toISOString(),
   };
+
+  if (useRemote && supabase && isBrowserOnline()) {
+    try {
+      const { data, error } = await supabase
+        .from('suppliers')
+        .insert({ ...supplier, phone: supplier.phone || null })
+        .select('*')
+        .single();
+      if (error) throw error;
+      return data as Supplier;
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw normalizeAppError(err);
+    }
+  }
+
+  const snap = useRemote ? await loadCachedWorkspace(orgId) : await loadLocalWorkspace(orgId);
+  if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau.');
+  assertLocalOpsAllowed(snap);
   snap.suppliers.push(supplier);
-  await saveLocalWorkspace(orgId, snap);
+  if (useRemote) {
+    await saveCachedWorkspace(orgId, snap);
+    await enqueueOfflineOperation({
+      organizationId: orgId,
+      operation: 'upsert_master_record',
+      label: `Fournisseur ${supplier.name}`,
+      payload: { table: 'suppliers', mode: 'upsert', row: { ...supplier, phone: supplier.phone || null } },
+      idempotencyKey: `supplier:${supplier.id}`,
+      initialStatus: 'pending',
+    });
+  } else {
+    await saveLocalWorkspace(orgId, snap);
+  }
   return supplier;
 }
 
@@ -1182,23 +1201,7 @@ export async function createCreditCustomer(
   creditLimitFcfa: number
 ): Promise<CreditCustomer> {
   const supabase = getSupabaseClient();
-  if (supabase && isSupabaseConfigured) {
-    const { data, error } = await supabase
-      .from('credit_customers')
-      .insert({
-        organization_id: orgId,
-        full_name: fullName.trim(),
-        phone: phone.trim() || null,
-        credit_limit_fcfa: Math.max(0, Math.round(creditLimitFcfa)),
-      })
-      .select('*')
-      .single();
-    if (error) throw normalizeAppError(error);
-    return data as CreditCustomer;
-  }
-
-  const snap = await loadLocalWorkspace(orgId);
-  assertLocalOpsAllowed(snap);
+  const useRemote = Boolean(supabase && isSupabaseConfigured);
   const customer: CreditCustomer = {
     id: makeUuid(),
     organization_id: orgId,
@@ -1209,8 +1212,38 @@ export async function createCreditCustomer(
     is_active: true,
     created_at: new Date().toISOString(),
   };
+
+  if (useRemote && supabase && isBrowserOnline()) {
+    try {
+      const { data, error } = await supabase
+        .from('credit_customers')
+        .insert(customer)
+        .select('*')
+        .single();
+      if (error) throw error;
+      return data as CreditCustomer;
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw normalizeAppError(err);
+    }
+  }
+
+  const snap = useRemote ? await loadCachedWorkspace(orgId) : await loadLocalWorkspace(orgId);
+  if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau.');
+  assertLocalOpsAllowed(snap);
   snap.creditCustomers.push(customer);
-  await saveLocalWorkspace(orgId, snap);
+  if (useRemote) {
+    await saveCachedWorkspace(orgId, snap);
+    await enqueueOfflineOperation({
+      organizationId: orgId,
+      operation: 'upsert_master_record',
+      label: `Client ardoise ${customer.full_name}`,
+      payload: { table: 'credit_customers', mode: 'upsert', row: customer },
+      idempotencyKey: `credit-customer:${customer.id}`,
+      initialStatus: 'pending',
+    });
+  } else {
+    await saveLocalWorkspace(orgId, snap);
+  }
   return customer;
 }
 
