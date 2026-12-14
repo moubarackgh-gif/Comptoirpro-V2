@@ -21,6 +21,7 @@ export type OfflineOperationType =
   | 'cancel_bar_sale'
   | 'record_credit_payment'
   | 'restaurant_order'
+  | 'restaurant_order_transition'
   | 'upsert_restaurant_table'
   | 'restaurant_payment'
   | 'stay_payment_checkout';
