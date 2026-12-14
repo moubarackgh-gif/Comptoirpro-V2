@@ -2366,10 +2366,6 @@ export async function checkInGuest(
   }
 
   const advance = Math.max(0, Math.round(input.advanceFcfa));
-  if (useRemote && advance === 0) {
-    throw new Error('Pour éviter toute double création de séjour, un check-in sans avance nécessite une connexion réseau. Les check-in avec avance peuvent être enregistrés hors ligne et synchronisés.');
-  }
-
   const snap = useRemote ? await loadCachedWorkspace(orgId) : await loadLocalWorkspace(orgId);
   if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau.');
   assertLocalOpsAllowed(snap);
