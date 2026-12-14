@@ -29,6 +29,20 @@ export interface SyncProcessSummary {
 
 export type SyncOperationExecutor = (item: OfflineSyncItem) => Promise<void>;
 
+const activeSyncOrganizations = new Set<string>();
+const STALE_SYNC_MS = 2 * 60_000;
+
+function notifyQueueChanged(organizationId: string): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('comptoirpro:sync-queue-updated', { detail: { organizationId } }));
+  }
+}
+
+function retryDelayMs(retryCount: number): number {
+  const schedule = [5_000, 30_000, 120_000, 600_000, 1_800_000];
+  return schedule[Math.min(Math.max(0, retryCount), schedule.length - 1)];
+}
+
 export function classifySyncError(error: unknown): {
   kind: 'session_expired' | 'conflict' | 'retryable';
   message: string;
@@ -114,6 +128,7 @@ export async function enqueueOfflineOperation(input: {
     updated_at: now,
   };
   await putSyncQueueItem(item);
+  notifyQueueChanged(input.organizationId);
   return { item, deduplicated: false };
 }
 
@@ -253,98 +268,105 @@ export async function processSyncQueue(
     includeFailed?: boolean;
   }
 ): Promise<SyncProcessSummary> {
-  const browserOnline =
-    typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+  const browserOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
   const online = options?.isOnline ?? browserOnline;
   if (!online) {
-    return {
-      processed: 0,
-      syncedCount: 0,
-      failedCount: 0,
-      conflictCount: 0,
-      sessionExpired: false,
-      offline: true,
-    };
+    return { processed: 0, syncedCount: 0, failedCount: 0, conflictCount: 0, sessionExpired: false, offline: true };
+  }
+  if (activeSyncOrganizations.has(organizationId)) {
+    return { processed: 0, syncedCount: 0, failedCount: 0, conflictCount: 0, sessionExpired: false, offline: false };
   }
 
-  const executor = options?.executor ?? executeSupabaseSyncItem;
-  const allItems = await listSyncQueueItems(organizationId);
-  const candidates = allItems.filter((item) => {
-    if (item.status === 'local' || item.status === 'pending') return true;
-    if ((options?.includeFailed ?? true) && item.status === 'failed') return true;
-    return false;
-  });
+  activeSyncOrganizations.add(organizationId);
+  try {
+    const executor = options?.executor ?? executeSupabaseSyncItem;
+    const allItems = await listSyncQueueItems(organizationId);
+    const now = Date.now();
+    const candidates = allItems.filter((item) => {
+      if (item.status === 'local' || item.status === 'pending') return true;
+      if (item.status === 'syncing') {
+        return now - new Date(item.updated_at).getTime() >= STALE_SYNC_MS;
+      }
+      if ((options?.includeFailed ?? true) && item.status === 'failed') {
+        return !item.next_retry_at || new Date(item.next_retry_at).getTime() <= now;
+      }
+      return false;
+    });
 
-  let syncedCount = 0;
-  let failedCount = 0;
-  let conflictCount = 0;
-  let sessionExpired = false;
+    let syncedCount = 0;
+    let failedCount = 0;
+    let conflictCount = 0;
+    let sessionExpired = false;
 
-  for (const item of candidates) {
-    // 1. Marque "Synchronisation en cours" dans IndexedDB avant l'appel serveur
-    const syncingItem: OfflineSyncItem = {
-      ...item,
-      status: 'syncing',
-      updated_at: new Date().toISOString(),
-    };
-    await putSyncQueueItem(syncingItem);
-
-    try {
-      await executor(syncingItem);
-      await putSyncQueueItem({
-        ...syncingItem,
-        status: 'synced',
-        last_error: undefined,
-        conflict_reason: undefined,
-        synced_at: new Date().toISOString(),
+    for (const item of candidates) {
+      const syncingItem: OfflineSyncItem = {
+        ...item,
+        status: 'syncing',
+        next_retry_at: undefined,
         updated_at: new Date().toISOString(),
-      });
-      syncedCount += 1;
-    } catch (err) {
-      const classified = classifySyncError(err);
-      if (classified.kind === 'session_expired') {
-        sessionExpired = true;
-        // Conserve l'opération en attente sans perte
+      };
+      await putSyncQueueItem(syncingItem);
+
+      try {
+        await executor(syncingItem);
         await putSyncQueueItem({
           ...syncingItem,
-          status: 'pending',
-          last_error: classified.message,
+          status: 'synced',
+          last_error: undefined,
+          conflict_reason: undefined,
+          next_retry_at: undefined,
+          synced_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         });
-        break;
-      }
-
-      if (classified.kind === 'conflict') {
-        conflictCount += 1;
+        syncedCount += 1;
+      } catch (err) {
+        const classified = classifySyncError(err);
+        if (classified.kind === 'session_expired') {
+          sessionExpired = true;
+          await putSyncQueueItem({
+            ...syncingItem,
+            status: 'pending',
+            last_error: classified.message,
+            updated_at: new Date().toISOString(),
+          });
+          break;
+        }
+        if (classified.kind === 'conflict') {
+          conflictCount += 1;
+          await putSyncQueueItem({
+            ...syncingItem,
+            status: 'conflict',
+            conflict_reason: classified.message,
+            last_error: classified.message,
+            updated_at: new Date().toISOString(),
+          });
+          continue;
+        }
+        failedCount += 1;
+        const retryCount = syncingItem.retry_count + 1;
         await putSyncQueueItem({
           ...syncingItem,
-          status: 'conflict',
-          conflict_reason: classified.message,
+          status: 'failed',
+          retry_count: retryCount,
           last_error: classified.message,
+          next_retry_at: new Date(Date.now() + retryDelayMs(retryCount - 1)).toISOString(),
           updated_at: new Date().toISOString(),
         });
-        continue;
       }
-
-      failedCount += 1;
-      await putSyncQueueItem({
-        ...syncingItem,
-        status: 'failed',
-        retry_count: syncingItem.retry_count + 1,
-        last_error: classified.message,
-        updated_at: new Date().toISOString(),
-      });
     }
-  }
 
-  return {
-    processed: syncedCount + failedCount + conflictCount,
-    syncedCount,
-    failedCount,
-    conflictCount,
-    sessionExpired,
-    offline: false,
-  };
+    return {
+      processed: syncedCount + failedCount + conflictCount,
+      syncedCount,
+      failedCount,
+      conflictCount,
+      sessionExpired,
+      offline: false,
+    };
+  } finally {
+    activeSyncOrganizations.delete(organizationId);
+    notifyQueueChanged(organizationId);
+  }
 }
 
 export async function retrySyncItem(
@@ -359,6 +381,7 @@ export async function retrySyncItem(
     await putSyncQueueItem({
       ...target,
       status: 'pending',
+      next_retry_at: undefined,
       updated_at: new Date().toISOString(),
     });
   }
