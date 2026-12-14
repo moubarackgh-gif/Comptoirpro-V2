@@ -255,7 +255,30 @@ export const executeSupabaseSyncItem: SyncOperationExecutor = async (item) => {
       return;
     }
     case 'restaurant_order': {
-      throw new Error('Synchronisation directe de commande non supportée hors ligne sans ID table.');
+      const order = p.order as Record<string, unknown>;
+      const items = p.items as Array<Record<string, unknown>>;
+      if (!order || !Array.isArray(items) || !order.id || order.organization_id !== item.organization_id) {
+        throw new Error('Commande locale invalide : données de synchronisation incomplètes.');
+      }
+      const { error: orderError } = await supabase
+        .from('restaurant_orders')
+        .upsert(order, { onConflict: 'id' });
+      if (orderError) throw orderError;
+      if (items.length > 0) {
+        const { error: itemsError } = await supabase
+          .from('restaurant_order_items')
+          .upsert(items, { onConflict: 'id' });
+        if (itemsError) throw itemsError;
+      }
+      if (p.tableId) {
+        const { error: tableError } = await supabase
+          .from('restaurant_tables')
+          .update({ status: 'occupee', current_order_id: order.id })
+          .eq('id', p.tableId)
+          .eq('organization_id', item.organization_id);
+        if (tableError) throw tableError;
+      }
+      return;
     }
   }
 };
