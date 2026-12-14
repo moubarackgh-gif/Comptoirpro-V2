@@ -1911,59 +1911,95 @@ export async function transitionRestaurantOrder(
   reason?: string
 ): Promise<RestaurantOrder> {
   const supabase = getSupabaseClient();
-  if (supabase && isSupabaseConfigured) {
-    const { data: current } = await supabase
-      .from('restaurant_orders')
-      .select('status, table_id')
-      .eq('id', orderId)
-      .eq('organization_id', orgId)
-      .single();
-    if (!current || !canTransitionOrderStatus(current.status as RestaurantOrderStatus, nextStatus)) {
-      throw new Error('Transition de statut de commande non autorisée.');
-    }
+  const useRemote = Boolean(supabase && isSupabaseConfigured);
 
-    const { data, error } = await supabase
-      .from('restaurant_orders')
-      .update({
-        status: nextStatus,
-        locked_after_prep: isOrderLockedForFreeEdit(nextStatus),
-        cancellation_reason: nextStatus === 'annulee' ? reason ?? 'Annulée' : null,
-      })
-      .eq('id', orderId)
-      .select('*, items:restaurant_order_items(*)')
-      .single();
-    if (error) throw normalizeAppError(error);
-
-    if ((nextStatus === 'payee' || nextStatus === 'annulee') && current.table_id) {
-      await supabase
-        .from('restaurant_tables')
-        .update({ status: 'libre', current_order_id: null })
-        .eq('id', current.table_id);
+  if (useRemote && supabase && isBrowserOnline()) {
+    try {
+      const { data: current, error: currentError } = await supabase
+        .from('restaurant_orders')
+        .select('status, table_id')
+        .eq('id', orderId)
+        .eq('organization_id', orgId)
+        .single();
+      if (currentError) throw currentError;
+      if (!current || !canTransitionOrderStatus(current.status as RestaurantOrderStatus, nextStatus)) {
+        throw new Error('Transition de statut de commande non autorisée.');
+      }
+      const { data, error } = await supabase
+        .from('restaurant_orders')
+        .update({
+          status: nextStatus,
+          locked_after_prep: isOrderLockedForFreeEdit(nextStatus),
+          cancellation_reason: nextStatus === 'annulee' ? reason ?? 'Annulée' : null,
+        })
+        .eq('id', orderId)
+        .eq('organization_id', orgId)
+        .select('*, items:restaurant_order_items(*)')
+        .single();
+      if (error) throw error;
+      if ((nextStatus === 'payee' || nextStatus === 'annulee') && current.table_id) {
+        const { error: tableError } = await supabase
+          .from('restaurant_tables')
+          .update({ status: 'libre', current_order_id: null })
+          .eq('id', current.table_id)
+          .eq('organization_id', orgId);
+        if (tableError) throw tableError;
+      }
+      return data as RestaurantOrder;
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw normalizeAppError(err);
     }
-    return data as RestaurantOrder;
   }
 
-  const snap = await loadLocalWorkspace(orgId);
-  const order = snap.restaurantOrders.find((o) => o.id === orderId);
+  const snap = useRemote ? await loadCachedWorkspace(orgId) : await loadLocalWorkspace(orgId);
+  if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau.');
+  assertLocalOpsAllowed(snap);
+  const order = snap.restaurantOrders.find((item) => item.id === orderId);
   if (!order) throw new Error('Commande introuvable.');
   if (!canTransitionOrderStatus(order.status, nextStatus)) {
     throw new Error(`Transition interdite : ${order.status} → ${nextStatus}.`);
   }
   order.status = nextStatus;
   order.locked_after_prep = isOrderLockedForFreeEdit(nextStatus);
-  if (nextStatus === 'annulee') {
-    order.cancellation_reason = reason ?? 'Annulée';
-  }
+  if (nextStatus === 'annulee') order.cancellation_reason = reason ?? 'Annulée';
   order.updated_at = new Date().toISOString();
 
+  let tableRow: Record<string, unknown> | null = null;
   if ((nextStatus === 'payee' || nextStatus === 'annulee') && order.table_id) {
-    const tbl = snap.restaurantTables.find((t) => t.id === order.table_id);
-    if (tbl) {
-      tbl.status = 'libre';
-      tbl.current_order_id = null;
+    const table = snap.restaurantTables.find((item) => item.id === order.table_id);
+    if (table) {
+      table.status = 'libre';
+      table.current_order_id = null;
+      tableRow = {
+        id: table.id,
+        organization_id: orgId,
+        status: table.status,
+        current_order_id: null,
+      };
     }
   }
-  await saveLocalWorkspace(orgId, snap);
+
+  if (useRemote) {
+    await saveCachedWorkspace(orgId, snap);
+    const orderRow = {
+      id: order.id,
+      organization_id: orgId,
+      status: order.status,
+      locked_after_prep: order.locked_after_prep,
+      cancellation_reason: order.cancellation_reason ?? null,
+      updated_at: order.updated_at,
+    };
+    await enqueueOfflineOperation({
+      organizationId: orgId,
+      operation: 'restaurant_order_transition',
+      label: `Commande ${order.order_number} · ${order.status}`,
+      payload: { order: orderRow, table: tableRow },
+      idempotencyKey: `restaurant-order-transition:${order.id}:${order.updated_at}`,
+      initialStatus: 'pending',
+    });
+  } else {
+    await saveLocalWorkspace(orgId, snap);
+  }
   return order;
 }
 
