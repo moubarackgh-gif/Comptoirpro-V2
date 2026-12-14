@@ -511,8 +511,74 @@ export async function saveProduct(
   input: UpsertProductInput
 ): Promise<Product> {
   const supabase = getSupabaseClient();
-  if (supabase && isSupabaseConfigured) {
-    const payload = {
+  const useRemote = Boolean(supabase && isSupabaseConfigured);
+  const now = new Date().toISOString();
+  const productId = input.id ?? makeUuid();
+  const productValues = {
+    category_id: input.category_id,
+    name: input.name.trim(),
+    image_url: input.image_url ?? null,
+    unit_label: input.unit_label.trim() || 'Unité',
+    has_crate_packaging: input.has_crate_packaging,
+    bottles_per_crate: Math.max(1, Math.floor(input.bottles_per_crate)),
+    purchase_price_unit_fcfa: Math.max(0, Math.round(input.purchase_price_unit_fcfa)),
+    purchase_price_crate_fcfa: Math.max(0, Math.round(input.purchase_price_crate_fcfa)),
+    sale_price_unit_fcfa: Math.max(0, Math.round(input.sale_price_unit_fcfa)),
+    sale_price_crate_fcfa: Math.max(0, Math.round(input.sale_price_crate_fcfa)),
+    alert_threshold_units: Math.max(0, Math.floor(input.alert_threshold_units)),
+    is_available: input.is_available ?? true,
+    updated_at: now,
+  };
+
+  if (useRemote && supabase && isBrowserOnline()) {
+    try {
+      if (input.id) {
+        const { data, error } = await supabase
+          .from('products')
+          .update(productValues)
+          .eq('id', input.id)
+          .eq('organization_id', orgId)
+          .select('*')
+          .single();
+        if (error) throw error;
+        return data as Product;
+      }
+      const initialStock = Math.max(0, Math.floor(input.initial_stock_units));
+      const { data, error } = await supabase
+        .from('products')
+        .insert({
+          id: productId,
+          organization_id: orgId,
+          module: input.module,
+          ...productValues,
+          stock_quantity_units: initialStock,
+          is_out_of_stock: initialStock === 0,
+          is_archived: false,
+          created_by: actorId,
+        })
+        .select('*')
+        .single();
+      if (error) throw error;
+      return data as Product;
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw normalizeAppError(err);
+    }
+  }
+
+  const snap = useRemote ? await loadCachedWorkspace(orgId) : await loadLocalWorkspace(orgId);
+  if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau pour préparer le catalogue.');
+  assertLocalOpsAllowed(snap);
+
+  let product: Product;
+  if (input.id) {
+    const idx = snap.products.findIndex((item) => item.id === input.id);
+    if (idx < 0) throw new Error('Produit introuvable.');
+    product = { ...snap.products[idx], ...productValues };
+    snap.products[idx] = product;
+  } else {
+    const initialStock = Math.max(0, Math.floor(input.initial_stock_units));
+    product = {
+      id: productId,
       organization_id: orgId,
       module: input.module,
       category_id: input.category_id,
@@ -525,106 +591,71 @@ export async function saveProduct(
       purchase_price_crate_fcfa: Math.max(0, Math.round(input.purchase_price_crate_fcfa)),
       sale_price_unit_fcfa: Math.max(0, Math.round(input.sale_price_unit_fcfa)),
       sale_price_crate_fcfa: Math.max(0, Math.round(input.sale_price_crate_fcfa)),
+      stock_quantity_units: initialStock,
       alert_threshold_units: Math.max(0, Math.floor(input.alert_threshold_units)),
       is_available: input.is_available ?? true,
-      is_out_of_stock: input.is_out_of_stock ?? false,
-    };
-
-    if (input.id) {
-      const { data, error } = await supabase
-        .from('products')
-        .update(payload)
-        .eq('id', input.id)
-        .eq('organization_id', orgId)
-        .select('*')
-        .single();
-      if (error) throw normalizeAppError(error);
-      return data as Product;
-    }
-
-    const { data, error } = await supabase
-      .from('products')
-      .insert({
-        ...payload,
-        stock_quantity_units: Math.max(0, Math.floor(input.initial_stock_units)),
-        created_by: actorId,
-      })
-      .select('*')
-      .single();
-    if (error) throw normalizeAppError(error);
-    return data as Product;
-  }
-
-  const snap = await loadLocalWorkspace(orgId);
-  assertLocalOpsAllowed(snap);
-  const now = new Date().toISOString();
-
-  if (input.id) {
-    const idx = snap.products.findIndex((p) => p.id === input.id);
-    if (idx < 0) throw new Error('Produit introuvable.');
-    const updated: Product = {
-      ...snap.products[idx],
-      category_id: input.category_id,
-      name: input.name.trim(),
-      image_url: input.image_url ?? null,
-      unit_label: input.unit_label.trim() || 'Unité',
-      has_crate_packaging: input.has_crate_packaging,
-      bottles_per_crate: Math.max(1, Math.floor(input.bottles_per_crate)),
-      purchase_price_unit_fcfa: Math.max(0, Math.round(input.purchase_price_unit_fcfa)),
-      purchase_price_crate_fcfa: Math.max(0, Math.round(input.purchase_price_crate_fcfa)),
-      sale_price_unit_fcfa: Math.max(0, Math.round(input.sale_price_unit_fcfa)),
-      sale_price_crate_fcfa: Math.max(0, Math.round(input.sale_price_crate_fcfa)),
-      alert_threshold_units: Math.max(0, Math.floor(input.alert_threshold_units)),
-      is_available: input.is_available ?? snap.products[idx].is_available,
-      is_out_of_stock: input.is_out_of_stock ?? snap.products[idx].is_out_of_stock,
+      is_out_of_stock: input.is_out_of_stock ?? initialStock === 0,
+      is_archived: false,
+      created_at: now,
       updated_at: now,
     };
-    snap.products[idx] = updated;
-    await saveLocalWorkspace(orgId, snap);
-    return updated;
+    snap.products.push(product);
+    if (initialStock > 0) {
+      snap.stockMovements.unshift({
+        id: makeUuid(),
+        organization_id: orgId,
+        product_id: product.id,
+        product_name: product.name,
+        quantity_delta: initialStock,
+        balance_after: initialStock,
+        movement_type: 'purchase_receipt',
+        reason: 'Stock initial à la création',
+        origin_type: 'product_create',
+        origin_id: product.id,
+        actor_id: actorId,
+        created_at: now,
+      });
+    }
   }
 
-  const initialStock = Math.max(0, Math.floor(input.initial_stock_units));
-  const product: Product = {
-    id: makeUuid(),
-    organization_id: orgId,
-    module: input.module,
-    category_id: input.category_id,
-    name: input.name.trim(),
-    image_url: input.image_url ?? null,
-    unit_label: input.unit_label.trim() || 'Unité',
-    has_crate_packaging: input.has_crate_packaging,
-    bottles_per_crate: Math.max(1, Math.floor(input.bottles_per_crate)),
-    purchase_price_unit_fcfa: Math.max(0, Math.round(input.purchase_price_unit_fcfa)),
-    purchase_price_crate_fcfa: Math.max(0, Math.round(input.purchase_price_crate_fcfa)),
-    sale_price_unit_fcfa: Math.max(0, Math.round(input.sale_price_unit_fcfa)),
-    sale_price_crate_fcfa: Math.max(0, Math.round(input.sale_price_crate_fcfa)),
-    stock_quantity_units: initialStock,
-    alert_threshold_units: Math.max(0, Math.floor(input.alert_threshold_units)),
-    is_available: input.is_available ?? true,
-    is_out_of_stock: input.is_out_of_stock ?? initialStock === 0,
-    is_archived: false,
-    created_at: now,
-    updated_at: now,
-  };
-  snap.products.push(product);
-  if (initialStock > 0) {
-    snap.stockMovements.unshift({
-      id: makeUuid(),
-      organization_id: orgId,
-      product_id: product.id,
-      product_name: product.name,
-      quantity_delta: initialStock,
-      balance_after: initialStock,
-      movement_type: 'purchase_receipt',
-      reason: 'Stock initial à la création',
-      origin_type: 'product_create',
-      origin_id: product.id,
-      actor_id: actorId,
-      created_at: now,
+  if (useRemote) {
+    await saveCachedWorkspace(orgId, snap);
+    const row = input.id
+      ? { id: product.id, organization_id: orgId, ...productValues }
+      : {
+          id: product.id,
+          organization_id: orgId,
+          module: product.module,
+          category_id: product.category_id,
+          name: product.name,
+          image_url: product.image_url ?? null,
+          unit_label: product.unit_label,
+          has_crate_packaging: product.has_crate_packaging,
+          bottles_per_crate: product.bottles_per_crate,
+          purchase_price_unit_fcfa: product.purchase_price_unit_fcfa,
+          purchase_price_crate_fcfa: product.purchase_price_crate_fcfa,
+          sale_price_unit_fcfa: product.sale_price_unit_fcfa,
+          sale_price_crate_fcfa: product.sale_price_crate_fcfa,
+          stock_quantity_units: product.stock_quantity_units,
+          alert_threshold_units: product.alert_threshold_units,
+          is_available: product.is_available,
+          is_out_of_stock: product.is_out_of_stock,
+          is_archived: false,
+          created_by: actorId,
+          created_at: product.created_at,
+          updated_at: product.updated_at,
+        };
+    await enqueueOfflineOperation({
+      organizationId: orgId,
+      operation: 'upsert_master_record',
+      label: `Produit ${product.name}`,
+      payload: { table: 'products', mode: input.id ? 'update' : 'upsert', row },
+      idempotencyKey: `product:${product.id}:${product.updated_at}`,
+      initialStatus: 'pending',
     });
+  } else {
+    await saveLocalWorkspace(orgId, snap);
   }
-  await saveLocalWorkspace(orgId, snap);
   return product;
 }
 
