@@ -311,6 +311,24 @@ export const executeSupabaseSyncItem: SyncOperationExecutor = async (item) => {
       if (error) throw error;
       return;
     }
+    case 'check_in_guest': {
+      const { error } = await supabase.rpc('check_in_room', {
+        p_room_id: p.roomId,
+        p_guest_full_name: p.guestFullName,
+        p_guest_birth_date: p.guestBirthDate ?? null,
+        p_guest_phone: p.guestPhone,
+        p_guest_id_info: p.guestIdInfo ?? null,
+        p_expected_check_out_at: p.expectedCheckOutAt,
+        p_nightly_rate_fcfa: p.nightlyRateFcfa,
+        p_nights_count: p.nightsCount,
+        p_advance_fcfa: p.advanceFcfa,
+        p_payment_method: p.paymentMethod,
+        p_observations: p.observations ?? null,
+        p_idempotency_key: item.idempotency_key,
+      });
+      if (error) throw error;
+      return;
+    }
     case 'stay_payment_checkout': {
       const { error } = await supabase.rpc('record_stay_payment_or_checkout', {
         p_stay_id: p.stayId,
