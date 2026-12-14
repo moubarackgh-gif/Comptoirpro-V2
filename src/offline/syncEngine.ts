@@ -147,6 +147,63 @@ export const executeSupabaseSyncItem: SyncOperationExecutor = async (item) => {
 
   const p = item.payload;
   switch (item.operation) {
+    case 'upsert_master_record': {
+      const table = String(p.table ?? '');
+      const row = p.row as Record<string, unknown>;
+      const mode = p.mode === 'update' ? 'update' : 'upsert';
+      if (!row || !row.id || row.organization_id !== item.organization_id) {
+        throw new Error('Données locales invalides : enregistrement incomplet ou entreprise incorrecte.');
+      }
+      const updateRow = async (query: PromiseLike<{ error: { message: string } | null }>) => {
+        const result = await query;
+        if (result.error) throw result.error;
+      };
+      switch (table) {
+        case 'product_categories':
+          if (mode === 'update') throw new Error('Modification de catégorie non prise en charge.');
+          await updateRow(supabase.from('product_categories').upsert(row as never, { onConflict: 'id' }));
+          break;
+        case 'products':
+          if (mode === 'update') {
+            const { id, organization_id, ...values } = row;
+            await updateRow(supabase.from('products').update(values as never).eq('id', String(id)).eq('organization_id', String(organization_id)));
+          } else {
+            await updateRow(supabase.from('products').upsert(row as never, { onConflict: 'id' }));
+          }
+          break;
+        case 'suppliers':
+          await updateRow(supabase.from('suppliers').upsert(row as never, { onConflict: 'id' }));
+          break;
+        case 'credit_customers':
+          await updateRow(supabase.from('credit_customers').upsert(row as never, { onConflict: 'id' }));
+          break;
+        case 'restaurant_tables':
+          await updateRow(supabase.from('restaurant_tables').upsert(row as never, { onConflict: 'id' }));
+          break;
+        case 'rooms':
+          await updateRow(supabase.from('rooms').upsert(row as never, { onConflict: 'id' }));
+          break;
+        case 'stays':
+          if (mode === 'update') {
+            const { id, organization_id, ...values } = row;
+            await updateRow(supabase.from('stays').update(values as never).eq('id', String(id)).eq('organization_id', String(organization_id)));
+          } else {
+            await updateRow(supabase.from('stays').upsert(row as never, { onConflict: 'id' }));
+          }
+          break;
+        case 'restaurant_orders':
+          if (mode === 'update') {
+            const { id, organization_id, ...values } = row;
+            await updateRow(supabase.from('restaurant_orders').update(values as never).eq('id', String(id)).eq('organization_id', String(organization_id)));
+          } else {
+            await updateRow(supabase.from('restaurant_orders').upsert(row as never, { onConflict: 'id' }));
+          }
+          break;
+        default:
+          throw new Error('Type de donnée non autorisé pour la synchronisation hors ligne.');
+      }
+      return;
+    }
     case 'open_register': {
       const { error } = await supabase.rpc('open_cash_register', {
         p_module: p.module,
