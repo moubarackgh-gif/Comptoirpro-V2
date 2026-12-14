@@ -418,32 +418,72 @@ export async function createProductCategory(
   name: string
 ): Promise<ProductCategory> {
   const supabase = getSupabaseClient();
-  if (supabase && isSupabaseConfigured) {
-    const { data, error } = await supabase
-      .from('product_categories')
-      .insert({ organization_id: orgId, module, name: name.trim() })
-      .select('*')
-      .single();
-    if (error) throw normalizeAppError(error);
-    return data as ProductCategory;
-  }
-
-  const snap = await loadLocalWorkspace(orgId);
-  assertLocalOpsAllowed(snap);
-  const exists = snap.categories.some(
-    (c) => c.module === module && c.name.toLowerCase() === name.trim().toLowerCase()
-  );
-  if (exists) throw new Error('Cette catégorie existe déjà.');
-  const cat: ProductCategory = {
+  const useRemote = Boolean(supabase && isSupabaseConfigured);
+  const category: ProductCategory = {
     id: makeUuid(),
     organization_id: orgId,
     module,
     name: name.trim(),
-    sort_order: snap.categories.length,
+    sort_order: 0,
   };
-  snap.categories.push(cat);
-  await saveLocalWorkspace(orgId, snap);
-  return cat;
+
+  if (useRemote && supabase && isBrowserOnline()) {
+    try {
+      const { data: existing, error: existingError } = await supabase
+        .from('product_categories')
+        .select('id')
+        .eq('organization_id', orgId)
+        .eq('module', module)
+        .ilike('name', name.trim())
+        .maybeSingle();
+      if (existingError) throw existingError;
+      if (existing) throw new Error('Cette catégorie existe déjà.');
+      const { data, error } = await supabase
+        .from('product_categories')
+        .insert({ id: category.id, organization_id: orgId, module, name: category.name })
+        .select('*')
+        .single();
+      if (error) throw error;
+      return data as ProductCategory;
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw normalizeAppError(err);
+    }
+  }
+
+  const snap = useRemote ? await loadCachedWorkspace(orgId) : await loadLocalWorkspace(orgId);
+  if (!snap) throw new Error('Cache local indisponible. Connectez-vous une fois au réseau.');
+  assertLocalOpsAllowed(snap);
+  const exists = snap.categories.some(
+    (item) => item.module === module && item.name.toLowerCase() === name.trim().toLowerCase()
+  );
+  if (exists) throw new Error('Cette catégorie existe déjà.');
+  category.sort_order = snap.categories.filter((item) => item.module === module).length;
+  snap.categories.push(category);
+
+  if (useRemote) {
+    await saveCachedWorkspace(orgId, snap);
+    await enqueueOfflineOperation({
+      organizationId: orgId,
+      operation: 'upsert_master_record',
+      label: `Catégorie ${category.name}`,
+      payload: {
+        table: 'product_categories',
+        mode: 'upsert',
+        row: {
+          id: category.id,
+          organization_id: orgId,
+          module,
+          name: category.name,
+          sort_order: category.sort_order,
+        },
+      },
+      idempotencyKey: `product-category:${category.id}`,
+      initialStatus: 'pending',
+    });
+  } else {
+    await saveLocalWorkspace(orgId, snap);
+  }
+  return category;
 }
 
 export interface UpsertProductInput {
