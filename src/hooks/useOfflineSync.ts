@@ -111,6 +111,12 @@ export function useOfflineSync(onAfterSync?: () => void) {
     };
   }, [refreshQueue, orgId]);
 
+  useEffect(() => {
+    if (session?.access_token) {
+      setLastSummary((current) => current?.sessionExpired ? null : current);
+    }
+  }, [session?.access_token]);
+
   // Synchronisation automatique : retour réseau, ouverture de l'app, file modifiée,
   // reprise périodique des échecs temporaires. Jamais de boucle après expiration de session.
   useEffect(() => {
