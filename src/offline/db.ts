@@ -11,6 +11,7 @@ export type OfflineSyncStatus =
   | 'conflict';
 
 export type OfflineOperationType =
+  | 'delete_master_record'
   | 'upsert_master_record'
   | 'open_register'
   | 'close_register'
