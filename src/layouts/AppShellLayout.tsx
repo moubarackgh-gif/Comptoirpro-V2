@@ -93,12 +93,12 @@ export const AppShellLayout: React.FC<{
       }}
       className={'w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 min-h-[48px] text-sm font-medium transition-colors ' + (darkMode ? 'bg-slate-800 text-slate-100' : 'bg-slate-100 text-slate-700 hover:bg-slate-200')}
     >
-      <span className="flex items-center gap-2.5">
+      <span className="flex items-center gap-2.5 min-w-0">
         {uiSounds ? <Volume2 className="w-4 h-4" aria-hidden="true" /> : <VolumeX className="w-4 h-4" aria-hidden="true" />}
-        <span>{uiSounds ? 'Sons activés' : 'Sons désactivés'}</span>
+        <span className="truncate">{uiSounds ? 'Sons activés' : 'Sons désactivés'}</span>
       </span>
-      <span className={'relative h-6 w-11 rounded-full transition-colors ' + (uiSounds ? 'bg-teal-500' : 'bg-slate-300')} aria-hidden="true">
-        <span className={'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ' + (uiSounds ? 'translate-x-[22px]' : 'translate-x-0.5')} />
+      <span className={'relative h-6 w-11 shrink-0 rounded-full transition-colors ' + (uiSounds ? 'bg-teal-500' : 'bg-slate-300')} aria-hidden="true">
+        <span className={'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ' + (uiSounds ? 'translate-x-5' : 'translate-x-0.5')} />
       </span>
     </button>
   );
@@ -106,12 +106,12 @@ export const AppShellLayout: React.FC<{
   const themeButton = (
     <button type="button" role="switch" aria-checked={darkMode} onClick={() => setDarkMode((current) => !current)}
       className={'w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 min-h-[48px] text-sm font-medium transition-colors ' + (darkMode ? 'bg-slate-800 text-slate-100' : 'bg-slate-100 text-slate-700 hover:bg-slate-200')}>
-      <span className="flex items-center gap-2.5">
+      <span className="flex items-center gap-2.5 min-w-0">
         {darkMode ? <Moon className="w-4 h-4" aria-hidden="true" /> : <Sun className="w-4 h-4" aria-hidden="true" />}
-        <span>{darkMode ? 'Mode sombre activé' : 'Mode sombre'}</span>
+        <span className="truncate">{darkMode ? 'Mode sombre activé' : 'Mode sombre'}</span>
       </span>
-      <span className={'relative h-6 w-11 rounded-full transition-colors ' + (darkMode ? 'bg-teal-500' : 'bg-slate-300')} aria-hidden="true">
-        <span className={'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ' + (darkMode ? 'translate-x-[22px]' : 'translate-x-0.5')} />
+      <span className={'relative h-6 w-11 shrink-0 rounded-full transition-colors ' + (darkMode ? 'bg-teal-500' : 'bg-slate-300')} aria-hidden="true">
+        <span className={'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ' + (darkMode ? 'translate-x-5' : 'translate-x-0.5')} />
       </span>
     </button>
   );
