@@ -97,8 +97,8 @@ export const AppShellLayout: React.FC<{
         {uiSounds ? <Volume2 className="w-4 h-4" aria-hidden="true" /> : <VolumeX className="w-4 h-4" aria-hidden="true" />}
         <span className="truncate">{uiSounds ? 'Sons activés' : 'Sons désactivés'}</span>
       </span>
-      <span className={'relative h-6 w-11 shrink-0 rounded-full transition-colors ' + (uiSounds ? 'bg-teal-500' : 'bg-slate-300')} aria-hidden="true">
-        <span className={'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ' + (uiSounds ? 'translate-x-5' : 'translate-x-0.5')} />
+      <span className={'relative box-border h-6 w-11 shrink-0 overflow-hidden rounded-full transition-colors ' + (uiSounds ? 'bg-teal-500' : 'bg-slate-300')} aria-hidden="true">
+        <span className={'pointer-events-none absolute left-0 top-0.5 block h-5 w-5 rounded-full bg-white shadow transition-transform ' + (uiSounds ? 'translate-x-5' : 'translate-x-0.5')} />
       </span>
     </button>
   );
@@ -110,8 +110,8 @@ export const AppShellLayout: React.FC<{
         {darkMode ? <Moon className="w-4 h-4" aria-hidden="true" /> : <Sun className="w-4 h-4" aria-hidden="true" />}
         <span className="truncate">{darkMode ? 'Mode sombre activé' : 'Mode sombre'}</span>
       </span>
-      <span className={'relative h-6 w-11 shrink-0 rounded-full transition-colors ' + (darkMode ? 'bg-teal-500' : 'bg-slate-300')} aria-hidden="true">
-        <span className={'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ' + (darkMode ? 'translate-x-5' : 'translate-x-0.5')} />
+      <span className={'relative box-border h-6 w-11 shrink-0 overflow-hidden rounded-full transition-colors ' + (darkMode ? 'bg-teal-500' : 'bg-slate-300')} aria-hidden="true">
+        <span className={'pointer-events-none absolute left-0 top-0.5 block h-5 w-5 rounded-full bg-white shadow transition-transform ' + (darkMode ? 'translate-x-5' : 'translate-x-0.5')} />
       </span>
     </button>
   );
