@@ -119,7 +119,7 @@ export function buildAppNavigation({
   if (profile?.role === UserRole.PATRON) {
     navItems.push({
       to: '/app/abonnement',
-      label: 'Abonnement SasPay',
+      label: 'Abonnement',
       shortLabel: 'Offre',
       iconKey: 'creditCard',
       showInBottomBar: false,
