@@ -158,8 +158,22 @@ export async function fetchMyAuthContext(userId: string): Promise<AuthContextPay
     }
     return payload;
   } catch (err) {
-    // Repli hors-ligne contrôlé vers le cache local du même utilisateur
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    // Repli vers le contexte local du même utilisateur lorsque le réseau est réellement indisponible.
+    // navigator.onLine peut rester à true sur Android en cas de portail captif ou de réseau sans accès Internet.
+    const rawMessage =
+      err && typeof err === 'object' && 'message' in err
+        ? String((err as { message: unknown }).message).toLowerCase()
+        : '';
+    const isNetworkFailure =
+      (typeof navigator !== 'undefined' && !navigator.onLine) ||
+      err instanceof TypeError ||
+      rawMessage.includes('failed to fetch') ||
+      rawMessage.includes('network') ||
+      rawMessage.includes('fetch') ||
+      rawMessage.includes('timeout') ||
+      rawMessage.includes('timed out');
+
+    if (isNetworkFailure) {
       const cached = await loadCachedContext(userId);
       if (cached) return cached;
     }
