@@ -205,18 +205,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (error) throw error;
       if (!mounted) return;
       setSession(data.session);
       void loadUserContext(data.session);
+    }).catch((err) => {
+      if (!mounted) return;
+      const message = err && typeof err === 'object' && 'message' in err
+        ? String((err as { message: unknown }).message)
+        : 'Impossible de restaurer la session. Vérifiez votre connexion.';
+      setContextError(message);
+      setLoading(false);
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
+      if (nextSession && (event === 'SIGNED_IN' || event === 'USER_UPDATED' || event === 'INITIAL_SESSION')) {
+        setLoading(true);
+      }
       setSession(nextSession);
-      void loadUserContext(nextSession, event === 'SIGNED_IN' || event === 'USER_UPDATED');
+      // Defer database work until after the auth callback releases Supabase's internal lock.
+      Promise.resolve().then(() => {
+        if (!mounted) return;
+        void loadUserContext(nextSession, event === 'SIGNED_IN' || event === 'USER_UPDATED');
+      });
     });
 
     return () => {
