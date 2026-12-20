@@ -361,7 +361,7 @@ export async function loadWorkspaceSnapshot(
       const fallbackSub: OrganizationSubscription = {
         organization_id: orgId,
         plan_code: quote.planCode,
-        status: 'trial',
+        status: 'suspended',
         trial_started_at: null,
         trial_ends_at: null,
         current_period_start: null,
