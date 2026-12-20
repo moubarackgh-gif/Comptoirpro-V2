@@ -19,6 +19,7 @@ export const LoginPage: React.FC = () => {
     isLocalDevMode,
     loading: authLoading,
     user,
+    refreshContext,
     profile,
     organization,
     aal,
@@ -68,6 +69,7 @@ export const LoginPage: React.FC = () => {
     setSubmitting(true);
     try {
       await signInWithEmailPassword(email, password);
+      await refreshContext(true);
       navigate('/app', { replace: true });
     } catch (err) {
       const msg =
