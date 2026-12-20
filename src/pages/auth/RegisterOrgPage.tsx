@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
@@ -27,6 +27,7 @@ export const RegisterOrgPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successConfirmation, setSuccessConfirmation] = useState(false);
+  const submitLockRef = useRef(false);
 
   const toggleModule = (mod: BusinessModule) => {
     setSelectedModules((prev) =>
@@ -36,6 +37,7 @@ export const RegisterOrgPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
     setErrorMessage(null);
 
     if (orgName.trim().length < 2) {
@@ -69,6 +71,7 @@ export const RegisterOrgPage: React.FC = () => {
       return;
     }
 
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       const result = await registerOrganizationAccount({
@@ -95,6 +98,7 @@ export const RegisterOrgPage: React.FC = () => {
           : 'Inscription impossible. Veuillez vérifier vos informations.';
       setErrorMessage(msg);
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -103,13 +107,13 @@ export const RegisterOrgPage: React.FC = () => {
     return (
       <AuthLayout
         title="Confirmez votre adresse e-mail"
-        subtitle="Votre compte a été créé. Une vérification e-mail est requise avant le dossier de validation."
+        subtitle="Votre compte a été créé. Confirmez votre adresse e-mail pour terminer automatiquement l'inscription de votre établissement."
       >
         <div className="space-y-5">
           <FeedbackBanner
             tone="success"
             title="Vérifiez votre boîte de réception"
-            message={`Un lien de confirmation vient d’être envoyé à ${email}. Cliquez dessus puis connectez-vous pour finaliser l’enregistrement de ${orgName}.`}
+            message={`Un lien de confirmation vient d’être envoyé à ${email}. Cliquez dessus : les informations de ${orgName} seront reprises automatiquement, sans devoir remplir le formulaire une seconde fois.`}
           />
           <Link
             to="/connexion"
