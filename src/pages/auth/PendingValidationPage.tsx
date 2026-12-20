@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Button } from '../../components/ui/Button';
 import { InputField } from '../../components/ui/InputField';
@@ -22,6 +22,68 @@ export const PendingValidationPage: React.FC = () => {
   const [modules, setModules] = useState<BusinessModule[]>([BusinessModule.BAR]);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const autoOnboardingUserRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (loading || !user || profile) return;
+    const raw = user.user_metadata?.organization_onboarding;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      if (typeof user.user_metadata?.full_name === 'string') {
+        setPatronName(user.user_metadata.full_name);
+      }
+      return;
+    }
+
+    const draft = raw as Record<string, unknown>;
+    const allowedCountries: CountryCode[] = ['BJ', 'CI', 'SN', 'TG', 'BF'];
+    const allowedModules = Object.values(BusinessModule) as BusinessModule[];
+    const draftModules = Array.isArray(draft.modules)
+      ? draft.modules.filter((value): value is BusinessModule =>
+          typeof value === 'string' && allowedModules.includes(value as BusinessModule)
+        )
+      : [];
+    const onboarding = {
+      orgName: typeof draft.org_name === 'string' ? draft.org_name.trim() : '',
+      countryCode: allowedCountries.includes(draft.country_code as CountryCode)
+        ? (draft.country_code as CountryCode)
+        : 'BJ',
+      city: typeof draft.city === 'string' ? draft.city.trim() : '',
+      phone: typeof draft.phone === 'string' ? draft.phone.trim() : '',
+      patronName: typeof draft.patron_name === 'string'
+        ? draft.patron_name.trim()
+        : typeof user.user_metadata?.full_name === 'string'
+          ? user.user_metadata.full_name.trim()
+          : '',
+      modules: Array.from(new Set(draftModules)),
+    };
+
+    setOrgName(onboarding.orgName);
+    setCountryCode(onboarding.countryCode);
+    setCity(onboarding.city);
+    setPhone(onboarding.phone);
+    setPatronName(onboarding.patronName);
+    setModules(onboarding.modules.length > 0 ? onboarding.modules : [BusinessModule.BAR]);
+
+    const complete = onboarding.orgName.length >= 2
+      && onboarding.city.length >= 2
+      && onboarding.phone.length >= 6
+      && onboarding.patronName.length >= 2
+      && onboarding.modules.length > 0;
+    if (!complete || autoOnboardingUserRef.current === user.id) return;
+
+    autoOnboardingUserRef.current = user.id;
+    setSaving(true);
+    setErrorMsg(null);
+    void completeOrganizationOnboarding(onboarding)
+      .then(() => refreshContext())
+      .catch((err) => {
+        const msg = err && typeof err === 'object' && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'Impossible de finaliser automatiquement votre inscription.';
+        setErrorMsg(msg);
+      })
+      .finally(() => setSaving(false));
+  }, [loading, user, profile, refreshContext]);
 
   if (loading) {
     return (
