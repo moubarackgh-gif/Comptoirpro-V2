@@ -399,6 +399,15 @@ test('6. Abonnements : tarifs FCFA, essai 10j, grâce 5j déduite et suspension'
   assert.equal(day12.effectiveStatus, 'suspended');
   assert.equal(day12.isCommercialBlocked, true);
 
+  // Une ligne d'essai sans date de fin ne doit jamais accorder 10 jours à l'infini.
+  const missingTrialEnd = evaluateSubscriptionStatus(
+    { status: 'trial', trialEndsAt: null, currentPeriodEnd: null, graceEndsAt: null },
+    new Date('2026-12-13T00:00:00Z')
+  );
+  assert.equal(missingTrialEnd.effectiveStatus, 'suspended');
+  assert.equal(missingTrialEnd.daysRemaining, 0);
+  assert.equal(missingTrialEnd.isCommercialBlocked, true);
+
   // Grâce de 5 jours puis déduction des jours consommés sur le cycle suivant
   const periodEndIso = '2026-12-10T00:00:00.000Z';
   const graceEndsIso = '2026-12-15T00:00:00.000Z';
