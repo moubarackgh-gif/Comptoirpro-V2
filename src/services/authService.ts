@@ -59,14 +59,30 @@ export async function registerOrganizationAccount(
     email: input.email.trim().toLowerCase(),
     password: input.password,
     options: {
+      emailRedirectTo: `${window.location.origin}/en-attente`,
       data: {
         full_name: input.patronName.trim(),
+        organization_onboarding: {
+          org_name: input.orgName.trim(),
+          country_code: input.countryCode,
+          city: input.city.trim(),
+          phone: input.phone.trim(),
+          patron_name: input.patronName.trim(),
+          modules: input.modules,
+        },
       },
     },
   });
 
   if (error) {
     throw normalizeAppError(error);
+  }
+
+  if (!data.user) {
+    throw new Error('Inscription impossible. Vérifiez les informations puis réessayez.');
+  }
+  if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    throw new Error('Cette adresse ne permet pas de créer un nouveau compte. Si vous êtes déjà inscrit, connectez-vous ou utilisez « Mot de passe oublié ».');
   }
 
   if (!data.session) {
