@@ -175,7 +175,8 @@ export function evaluateSubscriptionStatus(
 
   if (params.status === 'trial') {
     if (!params.trialEndsAt) {
-      return { effectiveStatus: 'trial', daysRemaining: 10, isCommercialBlocked: false };
+      // Une période d'essai sans date d'échéance est invalide : ne jamais accorder 10 jours indéfiniment.
+      return { effectiveStatus: 'suspended', daysRemaining: 0, isCommercialBlocked: true };
     }
     const endMs = new Date(params.trialEndsAt).getTime();
     const diffDays = Math.ceil((endMs - nowMs) / (24 * 60 * 60 * 1000));
